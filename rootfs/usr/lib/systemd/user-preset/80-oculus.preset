@@ -1,0 +1,2 @@
+# Oculus Desktop user service defaults
+enable oculus-update-notifier.timer

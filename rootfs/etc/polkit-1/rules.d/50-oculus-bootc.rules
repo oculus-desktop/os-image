@@ -1,0 +1,24 @@
+// Oculus Desktop: let active, local administrators drive atomic OS updates from the UI
+// (System Settings -> System) without repeated password prompts.
+//  - `pkexec bootc upgrade|rollback` (bootc ships no polkit actions of its own, so pkexec
+//    uses org.freedesktop.policykit.exec and we match the exact program and subcommand)
+//  - rebooting into the staged deployment via logind
+// Everything else (e.g. `bootc switch`, `bootc usroverlay`) still requires normal authentication.
+polkit.addRule(function(action, subject) {
+    if (!(subject.active && subject.local && subject.isInGroup("wheel"))) {
+        return;
+    }
+
+    if (action.id === "org.freedesktop.login1.reboot" ||
+        action.id === "org.freedesktop.login1.reboot-multiple-sessions") {
+        return polkit.Result.YES;
+    }
+
+    if (action.id === "org.freedesktop.policykit.exec" &&
+        action.lookup("program") === "/usr/bin/bootc") {
+        var cmd = action.lookup("command_line") || "";
+        if (/^\/usr\/bin\/bootc (upgrade|rollback)( (--check|--quiet|--format[= ]json))*$/.test(cmd)) {
+            return polkit.Result.YES;
+        }
+    }
+});

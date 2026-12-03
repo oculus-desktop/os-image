@@ -1,0 +1,36 @@
+#!/bin/bash
+# Oculus Desktop: notify once per staged OS image that a restart will finish the update.
+# Runs as a user service (oculus-update-notifier.timer). Reads `bootc status --format=json`.
+set -u
+
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/oculus"
+state_file="$state_dir/last-notified-digest"
+
+status_json=$(bootc status --format=json 2>/dev/null) || exit 0
+digest=$(jq -r '.status.staged.image.imageDigest // empty' <<<"$status_json" 2>/dev/null) || exit 0
+
+# Nothing staged: nothing to tell the user.
+[ -n "$digest" ] || exit 0
+
+mkdir -p "$state_dir"
+[ "$(cat "$state_file" 2>/dev/null)" = "$digest" ] && exit 0
+# Record before notifying so a dismissed or crashed notification never repeats.
+printf '%s\n' "$digest" > "$state_file"
+
+reboot_now() {
+    gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 \
+        --method org.freedesktop.login1.Manager.Reboot true >/dev/null 2>&1 || systemctl reboot
+}
+
+action=$(notify-send --app-name="Oculus Desktop" --icon=software-update-available \
+    --urgency=normal --wait \
+    --action=restart="Restart Now" --action=default="Open Settings" \
+    "Oculus Desktop Update Ready" \
+    "Restart your computer to finish installing the latest system update.")
+
+case "$action" in
+    restart) reboot_now ;;
+    # TODO(verify): confirm the Settings URI scheme for the System page on a running session.
+    default) io.elementary.settings settings://system 2>/dev/null || io.elementary.settings & ;;
+esac
+exit 0

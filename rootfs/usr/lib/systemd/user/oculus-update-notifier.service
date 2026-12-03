@@ -1,0 +1,7 @@
+[Unit]
+Description=Notify when an Oculus Desktop update is staged and waiting for a restart
+ConditionPathExists=/run/ostree-booted
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/oculus-update-notifier

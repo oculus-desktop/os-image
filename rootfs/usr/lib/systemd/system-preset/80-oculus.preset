@@ -7,3 +7,4 @@ enable firewalld.service
 enable chronyd.service
 enable upower.service
 enable power-profiles-daemon.service
+enable bootc-fetch-apply-updates.timer

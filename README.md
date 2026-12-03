@@ -39,6 +39,11 @@ sudo systemctl reboot
 ```
 Roll back with `sudo bootc rollback`. To verify signatures, use `cosign verify` with the GitHub OIDC identity of this repo's workflow.
 
+## OS updates
+`bootc-fetch-apply-updates.timer` is enabled and, through the drop-in `rootfs/etc/systemd/system/bootc-fetch-apply-updates.service.d/stage-only.conf`, runs `bootc upgrade --quiet`: new images are **staged** and never applied or rebooted automatically. The user service `oculus-update-notifier` (`rootfs/usr/libexec/oculus-update-notifier`, hourly) sends one "Oculus Desktop Update Ready" notification per staged digest with a "Restart Now" action. `50-oculus-bootc.rules` lets active local `wheel` users run `pkexec bootc upgrade|rollback` and reboot without repeated prompts; System Settings → System drives these. Test the notifier with `tests/test-update-notifier.sh`.
+
+> TODO(verify): metered-network gating of the fetch timer and the Settings URI used by the notifier's default action need checking on a running system.
+
 ## CI
 `.github/workflows/build-and-push.yml` builds with podman, lints, pushes to GHCR and signs with keyless `cosign`. Pull requests build and lint only. After the first push, set the GHCR package visibility to public.
 

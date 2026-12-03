@@ -62,7 +62,7 @@ RUN dnf -y install \
     && dnf clean all
 
 RUN dnf -y install \
-      epiphany flatpak fwupd kmscon malcontent oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman \
+      jq libnotify epiphany flatpak fwupd kmscon malcontent oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman \
     && dnf clean all
 
 # ---------------------------------------------------------------------------
@@ -74,6 +74,7 @@ RUN mkdir -p /etc/dconf/profile \
     && printf 'user-db:user\nsystem-db:local\n' > /etc/dconf/profile/user \
     && dconf update \
     && systemctl preset-all --preset-mode=enable-only \
+    && systemctl --global preset-all --preset-mode=enable-only \
     && flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo \
     && flatpak remote-add --if-not-exists --system appcenter https://flatpak.elementary.io/repo.flatpakrepo || true
 
