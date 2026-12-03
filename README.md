@@ -17,8 +17,8 @@ Instead of installing packages one at a time, the entire OS is defined here as a
 | 5 | Validation | `bootc container lint` |
 
 ```text
-rootfs/usr/etc/modules-load.d/ntsync.conf          load ntsync at boot
-rootfs/usr/etc/dconf/db/local.d/00-oculus-defaults Pantheon + Epiphany defaults
+rootfs/etc/modules-load.d/ntsync.conf          load ntsync at boot
+rootfs/etc/dconf/db/local.d/00-oculus-defaults Pantheon + Epiphany defaults
 rootfs/usr/lib/systemd/system-preset/80-oculus.preset  lightdm, homed, stratisd, podman.socket
 ```
 

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Oculus Desktop: Pantheon on fedora-bootc.
 # TODO(verify): confirm the tag exists; fall back to the latest stable fedora-bootc.
-ARG FEDORA_VERSION=44
+ARG FEDORA_VERSION=45
 FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
 
 LABEL org.opencontainers.image.title="Oculus Desktop" \
@@ -11,41 +11,50 @@ LABEL org.opencontainers.image.title="Oculus Desktop" \
 # ---------------------------------------------------------------------------
 # 1. Codecs: RPM Fusion + Cisco OpenH264 + GStreamer (for Epiphany playback)
 # ---------------------------------------------------------------------------
-# TODO(verify): free vs. nonfree repos and exact GStreamer plugin package names.
+# Verified on Fedora 45 (builds). nonfree RPM Fusion is intentionally not enabled.
 RUN dnf -y install \
       "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm" \
-    && dnf -y config-manager setopt fedora-cisco-openh264.enabled=1 \
-    && dnf -y install \
+    && dnf -y install --enable-repo=fedora-cisco-openh264 \
       gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free \
       gstreamer1-plugins-bad-freeworld gstreamer1-plugins-ugly gstreamer1-libav \
       openh264 gstreamer1-plugin-openh264 mozilla-openh264 \
     && dnf clean all
 
 # ---------------------------------------------------------------------------
-# 2. Pantheon desktop
+# 2. Pantheon desktop (built from oculus-desktop/oculus-* forks, see oculus-desktop/packages)
 # ---------------------------------------------------------------------------
-# TODO(verify): package names against Fedora 44 (e.g. "elementary-*" naming, greeter).
-RUN dnf -y install \
-      pantheon-session-settings gala wingpanel switchboard \
-      elementary-files elementary-terminal elementary-icon-theme elementary-gtk-theme \
-      lightdm pantheon-greeter \
+# Fedora does not ship Pantheon. Packages come from the Oculus COPR repo.
+# TODO: replace the placeholder URL once the COPR project exists. For local tests:
+#   podman build -v /path/to/rpmrepo:/localrepo:ro --build-arg PANTHEON_REPO_BASEURL=file:///localrepo .
+ARG PANTHEON_REPO_BASEURL=https://download.copr.fedorainfracloud.org/results/oculus-desktop/pantheon/fedora-$releasever-$basearch/
+RUN printf '[oculus-pantheon]\nname=Oculus Desktop Pantheon\nbaseurl=%s\nenabled=1\ngpgcheck=0\nskip_if_unavailable=0\n' "$PANTHEON_REPO_BASEURL" > /etc/yum.repos.d/oculus-pantheon.repo \
+    && dnf -y install \
+      oculus-gala oculus-wingpanel oculus-dock oculus-greeter oculus-session-settings \
+      oculus-settings-daemon oculus-settings oculus-applications-menu oculus-files oculus-terminal \
+      oculus-stylesheet oculus-icons oculus-sound-theme oculus-wallpapers oculus-default-settings \
+      oculus-pantheon-agent-polkit oculus-portals oculus-notifications oculus-quick-settings \
+      oculus-onboarding oculus-pantheon-wayland oculus-granite \
+      oculus-panel-bluetooth oculus-panel-datetime oculus-panel-keyboard oculus-panel-network \
+      oculus-panel-nightlight oculus-panel-notifications oculus-panel-power oculus-panel-sound \
+      oculus-settings-desktop oculus-settings-display oculus-settings-network oculus-settings-sound \
+      oculus-settings-system oculus-settings-useraccounts oculus-settings-power oculus-settings-keyboard \
+      oculus-settings-applications oculus-settings-bluetooth oculus-settings-mouse-touchpad \
+      lightdm \
     && dnf clean all
 
 # ---------------------------------------------------------------------------
 # 3. System tools
 # ---------------------------------------------------------------------------
-# TODO(verify): "oo7" and "kmscon" availability in Fedora repos / COPR (see oculus-desktop/packages).
 RUN dnf -y install \
-      epiphany flatpak kmscon malcontent oo7 stratisd stratis-cli podman \
+      epiphany flatpak kmscon malcontent oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman \
     && dnf clean all
 
 # ---------------------------------------------------------------------------
 # 4. System overlays (systemd presets, modules-load, dconf defaults, Flathub)
 # ---------------------------------------------------------------------------
-# bootc images keep vendor config in /usr/etc; it is merged into /etc at deploy time.
+# Overlays go in /etc (bootc lint rejects /usr/etc inside container images).
 COPY rootfs/ /
 RUN mkdir -p /etc/dconf/profile \
-    && cp -a /usr/etc/dconf/. /etc/dconf/ \
     && printf 'user-db:user\nsystem-db:local\n' > /etc/dconf/profile/user \
     && dconf update \
     && systemctl preset-all --preset-mode=enable-only \
