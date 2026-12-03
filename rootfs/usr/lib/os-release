@@ -1,0 +1,14 @@
+NAME="Oculus Desktop"
+PRETTY_NAME="Oculus Desktop 45"
+ID=oculus
+ID_LIKE=fedora
+VERSION="45"
+VERSION_ID=45
+VARIANT="Pantheon"
+VARIANT_ID=pantheon
+ANSI_COLOR="0;38;2;60;110;180"
+DEFAULT_HOSTNAME="oculus"
+HOME_URL="https://github.com/oculus-desktop"
+DOCUMENTATION_URL="https://github.com/oculus-desktop/docs"
+BUG_REPORT_URL="https://github.com/oculus-desktop/os-image/issues"
+SUPPORT_END=2027-12-08
