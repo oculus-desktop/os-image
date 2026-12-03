@@ -11,3 +11,6 @@ enable bootc-fetch-apply-updates.timer
 enable malcontent-webd.service
 enable malcontent-webd-update.service
 enable malcontent-webd-update.timer
+# greetd is installed but NOT the default yet: switch with
+#   systemctl disable lightdm; systemctl enable greetd
+disable greetd.service
