@@ -1,0 +1,5 @@
+# Oculus Desktop service defaults
+enable lightdm.service
+enable systemd-homed.service
+enable stratisd.service
+enable podman.socket

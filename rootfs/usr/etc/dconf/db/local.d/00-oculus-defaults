@@ -1,0 +1,28 @@
+# Oculus Desktop system-wide dconf defaults. Users can override per-user.
+# TODO(verify): key names against installed schemas.
+
+[io/elementary/desktop/wingpanel]
+use-transparency=true
+
+[io/elementary/files/preferences]
+singleclick-select=false
+
+[io/elementary/terminal/settings]
+audible-bell=false
+
+[org/gnome/desktop/interface]
+color-scheme='default'
+icon-theme='elementary'
+gtk-theme='io.elementary.stylesheet.blueberry'
+font-name='Inter 9'
+
+[org/gnome/desktop/wm/preferences]
+button-layout='close:maximize'
+
+[org/gnome/epiphany]
+default-search-engine='DuckDuckGo'
+enable-webextensions=true
+
+[org/gnome/epiphany/web]
+enable-itp=true
+enable-mouse-gestures=true
