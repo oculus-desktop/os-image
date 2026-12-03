@@ -62,7 +62,7 @@ RUN dnf -y install \
     && dnf clean all
 
 RUN dnf -y install \
-      jq libnotify epiphany flatpak fwupd greetd greetd-selinux kmscon malcontent oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman \
+      jq libnotify epiphany flatpak fwupd greetd greetd-selinux kmscon malcontent malcontent-pam oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman \
     && dnf clean all
 
 # ---------------------------------------------------------------------------
