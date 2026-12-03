@@ -1,0 +1,12 @@
+// Oculus Desktop is an immutable bootc image: host RPM packages are changed only by
+// image updates (bootc). Deny PackageKit package/repo mutation for everyone, including admins.
+// Flatpak (org.freedesktop.Flatpak.*) and fwupd (org.freedesktop.fwupd.*) are untouched.
+polkit.addRule(function(action, subject) {
+    if (action.id.indexOf("org.freedesktop.packagekit.") === 0 &&
+        action.id !== "org.freedesktop.packagekit.system-sources-refresh" &&
+        action.id !== "org.freedesktop.packagekit.cache-refresh" &&
+        action.id.indexOf("org.freedesktop.packagekit.package-info") !== 0 &&
+        action.id.indexOf("org.freedesktop.packagekit.get-") !== 0) {
+        return polkit.Result.NO;
+    }
+});

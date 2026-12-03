@@ -43,7 +43,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-system oculus-settings-useraccounts oculus-settings-power oculus-settings-keyboard \
       oculus-settings-applications oculus-settings-bluetooth oculus-settings-mouse-touchpad \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
-      oculus-bluetooth-daemon gnome-session gnome-session-wayland-session gnome-settings-daemon \
+      oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits gnome-session gnome-session-wayland-session gnome-settings-daemon \
       lightdm \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
 
@@ -62,7 +62,7 @@ RUN dnf -y install \
     && dnf clean all
 
 RUN dnf -y install \
-      epiphany flatpak kmscon malcontent oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman \
+      epiphany flatpak fwupd kmscon malcontent oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman \
     && dnf clean all
 
 # ---------------------------------------------------------------------------
@@ -74,7 +74,8 @@ RUN mkdir -p /etc/dconf/profile \
     && printf 'user-db:user\nsystem-db:local\n' > /etc/dconf/profile/user \
     && dconf update \
     && systemctl preset-all --preset-mode=enable-only \
-    && flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
+    && flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo \
+    && flatpak remote-add --if-not-exists --system appcenter https://flatpak.elementary.io/repo.flatpakrepo || true
 
 # ---------------------------------------------------------------------------
 # 5. Final validation
