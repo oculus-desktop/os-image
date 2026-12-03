@@ -1,9 +1,11 @@
 NAME="Oculus Desktop"
-PRETTY_NAME="Oculus Desktop 45"
+PRETTY_NAME="Oculus Desktop 27.0"
 ID=oculus
 ID_LIKE=fedora
-VERSION="45"
-VERSION_ID=45
+VERSION="27.0"
+VERSION_ID=27.0
+BASE_ID=fedora
+BASE_VERSION_ID=45
 VARIANT="Pantheon"
 VARIANT_ID=pantheon
 ANSI_COLOR="0;38;2;60;110;180"
