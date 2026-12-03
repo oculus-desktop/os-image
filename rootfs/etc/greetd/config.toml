@@ -1,0 +1,8 @@
+# Oculus Desktop: greetd running the Pantheon greeter (gala in greeter mode launches
+# io.elementary.greeter-session-manager, which starts the greeter; it talks to $GREETD_SOCK).
+[terminal]
+vt = 1
+
+[default_session]
+command = "env GALA_SESSION_TYPE=greeter XDG_CURRENT_DESKTOP=Pantheon gala --wayland"
+user = "greetd"
