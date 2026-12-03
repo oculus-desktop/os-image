@@ -44,7 +44,6 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-applications oculus-settings-bluetooth oculus-settings-mouse-touchpad \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits gnome-session gnome-session-wayland-session gnome-settings-daemon \
-      lightdm \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
 
 # ---------------------------------------------------------------------------
