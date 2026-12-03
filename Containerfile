@@ -62,7 +62,7 @@ RUN dnf -y install \
     && dnf clean all
 
 RUN dnf -y install \
-      jq libnotify epiphany flatpak fwupd greetd greetd-selinux kmscon malcontent malcontent-pam oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman \
+      jq libnotify epiphany flatpak fwupd greetd greetd-selinux kmscon malcontent malcontent-pam pam_oo7 oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman \
     && dnf clean all
 
 # ---------------------------------------------------------------------------
@@ -76,7 +76,7 @@ RUN mkdir -p /etc/dconf/profile \
     && dconf update \
     && authselect create-profile oculus -b local --symlink-meta --symlink-pam \
     && sed -i 's/^hosts:.*/hosts:      files myhostname malcontent {if "with-mdns4":mdns4_minimal [NOTFOUND=return]} resolve [!UNAVAIL=return] dns/' /etc/authselect/custom/oculus/nsswitch.conf \
-    && authselect select custom/oculus with-silent-lastlog --force \
+    && authselect select custom/oculus with-silent-lastlog with-systemd-homed --force \
     && systemctl preset-all --preset-mode=enable-only \
     && systemctl --global preset-all --preset-mode=enable-only \
     && flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo \

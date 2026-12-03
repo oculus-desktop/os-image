@@ -67,3 +67,16 @@ add its `glibc-langpack-<lang>` there, or install `glibc-all-langpacks` to offer
 | Date & Time | `systemd-timedated` + `chronyd` | `chrony` |
 | Language & Region | `systemd-localed`, AccountsService | `accountsservice`, `glibc-langpack-*` |
 | Power | `upower`, `power-profiles-daemon`, gala `BrightnessManager` | `upower`, `power-profiles-daemon` |
+
+## greetd integration notes (Fedora 45)
+
+- PAM: `/etc/pam.d/greetd` (user login: system-auth/postlogin, pam_selinux, pam_malcontent, pam_oo7 keyring unlock),
+  `greetd-greeter` (greeter session), `pantheon-screenlock` (lock-screen unlock, auth only). `with-systemd-homed`
+  is enabled in the authselect profile so every stack gets `pam_systemd_home.so`. `pam_oo7` comes from the `pam_oo7`
+  package, `pam_malcontent` from `malcontent-pam`.
+- logind metadata: greetd puts the greeter's `start_session` env, `XDG_SEAT=seat0`, `XDG_VTNR` and `XDG_SESSION_CLASS`
+  (`greeter` for the greeter, `user` otherwise) into the PAM environment before `pam_open_session`
+  (greetd 0.10.3 `session/worker.rs`), so `pam_systemd` registers a Wayland graphical session; no seatd.
+- SELinux: `/usr/bin/greetd` is `xdm_exec_t` on Fedora 45 and `greetd-selinux` allows `xdm_t` -> `unconfined_t`;
+  `xdm_t` can read `accountsd_var_lib_t` (AccountsService) and `var_lib_t` (`/var/lib/oculus-greeter`). No custom
+  policy module is needed.
