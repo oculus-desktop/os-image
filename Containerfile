@@ -45,14 +45,15 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits \
       oculus-release oculus-backgrounds oculus-plymouth-theme plymouth plymouth-plugin-two-step plymouth-scripts \
-      gnome-session gnome-session-wayland-session gnome-settings-daemon \
+      gnome-session gnome-settings-daemon \
       lightdm \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
 
-# Oculus is a Pantheon-only desktop. gnome-session-wayland-session (needed for the session targets)
-# also ships GNOME session entries; remove them so no display manager or greeter can offer or default to GNOME.
-RUN rm -f /usr/share/wayland-sessions/gnome*.desktop /usr/share/xsessions/gnome*.desktop \
-    && ls /usr/share/wayland-sessions/ && test -e /usr/share/wayland-sessions/pantheon-wayland.desktop
+# Oculus is a Pantheon-only desktop: no GNOME session entries and no gnome-shell/gdm (oculus-session-settings
+# no longer requires gnome-session-wayland-session). Keep the guard so a future dependency cannot bring one back.
+RUN ! ls /usr/share/wayland-sessions/ /usr/share/xsessions/ 2>/dev/null | grep -q '^gnome' \
+    && test -e /usr/share/wayland-sessions/pantheon-wayland.desktop \
+    && test -z "$(rpm -qa gnome-shell gdm gnome-tour)"
 
 # ---------------------------------------------------------------------------
 # 3. System tools
