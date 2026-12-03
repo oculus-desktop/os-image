@@ -7,3 +7,6 @@ enable firewalld.service
 enable chronyd.service
 enable upower.service
 enable power-profiles-daemon.service
+enable malcontent-webd.service
+enable malcontent-webd-update.service
+enable malcontent-webd-update.timer
