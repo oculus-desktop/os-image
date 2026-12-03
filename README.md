@@ -41,3 +41,6 @@ Roll back with `sudo bootc rollback`. To verify signatures, use `cosign verify` 
 
 ## CI
 `.github/workflows/build-and-push.yml` builds with podman, lints, pushes to GHCR and signs with keyless `cosign`. Pull requests build and lint only. After the first push, set the GHCR package visibility to public.
+
+## Pantheon packages
+Fedora does not ship Pantheon. The RPMs are built from our `oculus-*` forks in [`packages`](https://github.com/oculus-desktop/packages) and published to GHCR as `ghcr.io/oculus-desktop/pantheon-repo`. The `Containerfile` bind-mounts that image during the build. To test locally with your own repo image: `podman build --build-arg PANTHEON_REPO_IMAGE=localhost/pantheon-repo -t localhost/oculus-os:dev .` (add `--isolation=chroot` under rootless podman on WSL).

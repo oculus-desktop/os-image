@@ -2,6 +2,9 @@
 # Oculus Desktop: Pantheon on fedora-bootc.
 # TODO(verify): confirm the tag exists; fall back to the latest stable fedora-bootc.
 ARG FEDORA_VERSION=45
+ARG PANTHEON_REPO_IMAGE=ghcr.io/oculus-desktop/pantheon-repo:latest
+FROM ${PANTHEON_REPO_IMAGE} AS pantheon-repo
+
 FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
 
 LABEL org.opencontainers.image.title="Oculus Desktop" \
@@ -23,11 +26,11 @@ RUN dnf -y install \
 # ---------------------------------------------------------------------------
 # 2. Pantheon desktop (built from oculus-desktop/oculus-* forks, see oculus-desktop/packages)
 # ---------------------------------------------------------------------------
-# Fedora does not ship Pantheon. Packages come from the Oculus COPR repo.
-# TODO: replace the placeholder URL once the COPR project exists. For local tests:
-#   podman build -v /path/to/rpmrepo:/localrepo:ro --build-arg PANTHEON_REPO_BASEURL=file:///localrepo .
-ARG PANTHEON_REPO_BASEURL=https://download.copr.fedorainfracloud.org/results/oculus-desktop/pantheon/fedora-$releasever-$basearch/
-RUN printf '[oculus-pantheon]\nname=Oculus Desktop Pantheon\nbaseurl=%s\nenabled=1\ngpgcheck=0\nskip_if_unavailable=0\n' "$PANTHEON_REPO_BASEURL" > /etc/yum.repos.d/oculus-pantheon.repo \
+# Fedora does not ship Pantheon. The RPMs are built in oculus-desktop/packages and published
+# to GHCR as an OCI image holding a dnf repo; it is bind-mounted here, so no repo file stays in
+# the final image. Local test: --build-arg PANTHEON_REPO_IMAGE=localhost/pantheon-repo
+RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
+    printf '[oculus-pantheon]\nname=Oculus Pantheon (build-time)\nbaseurl=file:///localrepo\nenabled=1\ngpgcheck=0\n' > /etc/yum.repos.d/oculus-pantheon.repo \
     && dnf -y install \
       oculus-gala oculus-wingpanel oculus-dock oculus-greeter oculus-session-settings \
       oculus-settings-daemon oculus-settings oculus-applications-menu oculus-files oculus-terminal \
@@ -40,7 +43,7 @@ RUN printf '[oculus-pantheon]\nname=Oculus Desktop Pantheon\nbaseurl=%s\nenabled
       oculus-settings-system oculus-settings-useraccounts oculus-settings-power oculus-settings-keyboard \
       oculus-settings-applications oculus-settings-bluetooth oculus-settings-mouse-touchpad \
       lightdm \
-    && dnf clean all
+    ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
 
 # ---------------------------------------------------------------------------
 # 3. System tools
