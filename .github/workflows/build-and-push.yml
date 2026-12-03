@@ -49,4 +49,7 @@ jobs:
 
       - name: Sign image (keyless)
         if: github.event_name != 'pull_request'
-        run: cosign sign --yes "$IMAGE@${{ steps.push.outputs.digest }}"
+        run: |
+          # cosign does not read podman's auth, so log in with its own credential store
+          echo "${{ secrets.GITHUB_TOKEN }}" | cosign login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cosign sign --yes "$IMAGE@${{ steps.push.outputs.digest }}"
