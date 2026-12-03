@@ -44,3 +44,21 @@ Roll back with `sudo bootc rollback`. To verify signatures, use `cosign verify` 
 
 ## Pantheon packages
 Fedora does not ship Pantheon. The RPMs are built from our `oculus-*` forks in [`packages`](https://github.com/oculus-desktop/packages) and published to GHCR as `ghcr.io/oculus-desktop/pantheon-repo`. The `Containerfile` bind-mounts that image during the build. To test locally with your own repo image: `podman build --build-arg PANTHEON_REPO_IMAGE=localhost/pantheon-repo -t localhost/oculus-os:dev .` (add `--isolation=chroot` under rootless podman on WSL).
+
+## Locales
+
+`/usr` is read-only on a deployed bootc system, so the Language & Region panel (`oculus-settings-locale`)
+never installs packages: it switches between locales that exist in the image (via
+`systemd-localed` and AccountsService). Locales come from `glibc-langpack-*` packages, listed in the
+`Containerfile` (`en de fr es it pt nl pl ru uk tr sv ja ko zh ar he hi`). To offer another language,
+add its `glibc-langpack-<lang>` there, or install `glibc-all-langpacks` to offer everything. See
+`oculus-settings-locale/docs/FEDORA.md` for details.
+
+## System services behind the settings panels
+
+| Panel | Backend | Image package |
+|---|---|---|
+| Security & Privacy → Firewall | `org.fedoraproject.FirewallD1` | `firewalld` |
+| Date & Time | `systemd-timedated` + `chronyd` | `chrony` |
+| Language & Region | `systemd-localed`, AccountsService | `accountsservice`, `glibc-langpack-*` |
+| Power | `upower`, `power-profiles-daemon`, gala `BrightnessManager` | `upower`, `power-profiles-daemon` |

@@ -42,6 +42,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-desktop oculus-settings-display oculus-settings-network oculus-settings-sound \
       oculus-settings-system oculus-settings-useraccounts oculus-settings-power oculus-settings-keyboard \
       oculus-settings-applications oculus-settings-bluetooth oculus-settings-mouse-touchpad \
+      oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon gnome-session gnome-session-wayland-session gnome-settings-daemon \
       lightdm \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
@@ -49,6 +50,17 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
 # ---------------------------------------------------------------------------
 # 3. System tools
 # ---------------------------------------------------------------------------
+# firewalld, chrony, upower, power-profiles-daemon, accountsservice and iio-sensor-proxy back the
+# Language & Region, Date & Time, Power and Security & Privacy panels. /usr is read-only at runtime,
+# so every locale a user may pick must be baked in here (see docs: Locales).
+RUN dnf -y install \
+      firewalld chrony upower power-profiles-daemon accountsservice iio-sensor-proxy \
+      glibc-langpack-en glibc-langpack-de glibc-langpack-fr glibc-langpack-es glibc-langpack-it \
+      glibc-langpack-pt glibc-langpack-nl glibc-langpack-pl glibc-langpack-ru glibc-langpack-uk \
+      glibc-langpack-tr glibc-langpack-sv glibc-langpack-ja glibc-langpack-ko glibc-langpack-zh \
+      glibc-langpack-ar glibc-langpack-he glibc-langpack-hi \
+    && dnf clean all
+
 RUN dnf -y install \
       epiphany flatpak kmscon malcontent oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman \
     && dnf clean all

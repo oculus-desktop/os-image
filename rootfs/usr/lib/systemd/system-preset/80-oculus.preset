@@ -3,3 +3,7 @@ enable lightdm.service
 enable systemd-homed.service
 enable stratisd.service
 enable podman.socket
+enable firewalld.service
+enable chronyd.service
+enable upower.service
+enable power-profiles-daemon.service
