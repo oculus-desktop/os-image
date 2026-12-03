@@ -47,6 +47,11 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       lightdm \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
 
+# Oculus is a Pantheon-only desktop. gnome-session-wayland-session (needed for the session targets)
+# also ships GNOME session entries; remove them so no display manager or greeter can offer or default to GNOME.
+RUN rm -f /usr/share/wayland-sessions/gnome*.desktop /usr/share/xsessions/gnome*.desktop \
+    && ls /usr/share/wayland-sessions/ && test -e /usr/share/wayland-sessions/pantheon-wayland.desktop
+
 # ---------------------------------------------------------------------------
 # 3. System tools
 # ---------------------------------------------------------------------------
