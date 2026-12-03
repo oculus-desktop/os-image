@@ -20,7 +20,7 @@ Instead of installing packages one at a time, the entire OS is defined here as a
 rootfs/etc/modules-load.d/ntsync.conf          load ntsync at boot
 rootfs/etc/dconf/db/local.d/00-oculus-defaults Pantheon + Epiphany defaults, default wallpaper
 rootfs/etc/plymouth/plymouthd.conf             Theme=oculus (theme ships in oculus-plymouth-theme)
-rootfs/usr/lib/systemd/system-preset/80-oculus.preset  lightdm, homed, stratisd, podman.socket
+rootfs/usr/lib/systemd/system-preset/80-oculus.preset  greetd, homed, stratisd, podman.socket
 ```
 
 > Several package names are marked `TODO(verify)` in the `Containerfile`. They must be checked against the target Fedora release.
