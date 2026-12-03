@@ -43,7 +43,9 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-system oculus-settings-useraccounts oculus-settings-power oculus-settings-keyboard \
       oculus-settings-applications oculus-settings-bluetooth oculus-settings-mouse-touchpad \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
-      oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits gnome-session gnome-session-wayland-session gnome-settings-daemon \
+      oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits \
+      oculus-release oculus-backgrounds oculus-plymouth-theme plymouth plymouth-plugin-two-step plymouth-scripts \
+      gnome-session gnome-session-wayland-session gnome-settings-daemon \
       lightdm \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
 
@@ -88,6 +90,16 @@ RUN mkdir -p /etc/dconf/profile \
     && flatpak remote-add --if-not-exists --system appcenter https://flatpak.elementary.io/repo.flatpakrepo || true
 
 # ---------------------------------------------------------------------------
-# 5. Final validation
+# 5. Initramfs: bake the oculus Plymouth theme (Theme=oculus in /etc/plymouth/plymouthd.conf) into the bootc initrd
+# ---------------------------------------------------------------------------
+# bootc keeps the initramfs next to the kernel in /usr/lib/modules; the base image's dracut config already
+# sets hostonly=no and the ostree/bootc modules. Fail the build if the theme did not make it in.
+RUN kver="$(cd /usr/lib/modules && echo *)" \
+    && dracut --force --kver "$kver" "/usr/lib/modules/$kver/initramfs.img" \
+    && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'usr/share/plymouth/themes/oculus/oculus.plymouth' \
+    && grep -q '^Theme=oculus' /etc/plymouth/plymouthd.conf
+
+# ---------------------------------------------------------------------------
+# 6. Final validation
 # ---------------------------------------------------------------------------
 RUN bootc container lint
