@@ -68,11 +68,15 @@ RUN dnf -y install \
 # ---------------------------------------------------------------------------
 # 4. System overlays (systemd presets, modules-load, dconf defaults, Flathub)
 # ---------------------------------------------------------------------------
+# malcontent web filtering needs `malcontent` in nsswitch hosts (authselect custom profile, see docs/system-integration.md in malcontent).
 # Overlays go in /etc (bootc lint rejects /usr/etc inside container images).
 COPY rootfs/ /
 RUN mkdir -p /etc/dconf/profile \
     && printf 'user-db:user\nsystem-db:local\n' > /etc/dconf/profile/user \
     && dconf update \
+    && authselect create-profile oculus -b local --symlink-meta --symlink-pam \
+    && sed -i 's/^hosts:.*/hosts:      files myhostname malcontent {if "with-mdns4":mdns4_minimal [NOTFOUND=return]} resolve [!UNAVAIL=return] dns/' /etc/authselect/custom/oculus/nsswitch.conf \
+    && authselect select custom/oculus with-silent-lastlog --force \
     && systemctl preset-all --preset-mode=enable-only \
     && systemctl --global preset-all --preset-mode=enable-only \
     && flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo \
