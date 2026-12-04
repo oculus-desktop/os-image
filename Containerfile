@@ -70,7 +70,7 @@ RUN dnf -y install \
     && dnf clean all
 
 RUN dnf -y install \
-      rsms-inter-fonts jq libnotify epiphany flatpak fwupd greetd greetd-selinux kmscon malcontent malcontent-pam pam_oo7 oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman \
+      rsms-inter-fonts tumbler jq libnotify epiphany flatpak fwupd greetd greetd-selinux kmscon malcontent malcontent-pam pam_oo7 oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman \
     && dnf clean all
 
 # ---------------------------------------------------------------------------
