@@ -20,6 +20,9 @@ case "$1" in
 esac
 EOF
 chmod +x "$work/bin/flatpak"
+# dbus-run-session -- <cmd>: the real one starts a private session bus; the test just runs the command
+printf '#!/bin/bash\nshift\nexec "$@"\n' > "$work/bin/dbus-run-session"
+chmod +x "$work/bin/dbus-run-session"
 export PATH="$work/bin:$PATH" MOCK_INSTALLED="$work/installed" MOCK_CALLS="$work/calls" MOCK_FAIL=""
 export OCULUS_PREINSTALL_LIST="$work/list" OCULUS_PREINSTALL_STATE="$work/state"
 printf '# comment\n\napp.one\napp.two extra\napp.three\n' > "$OCULUS_PREINSTALL_LIST"
