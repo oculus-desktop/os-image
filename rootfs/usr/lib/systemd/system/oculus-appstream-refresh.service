@@ -1,0 +1,19 @@
+[Unit]
+Description=Refresh the AppStream cache after an image update
+Documentation=file:///usr/libexec/oculus-appstream-refresh
+ConditionPathExists=/run/ostree-booted
+# Cosmetic cache rebuild: never order it against login or the graphical session.
+DefaultDependencies=no
+After=local-fs.target
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/libexec/oculus-appstream-refresh
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target
