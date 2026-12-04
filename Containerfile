@@ -46,6 +46,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits \
       oculus-release oculus-backgrounds oculus-plymouth-theme plymouth plymouth-plugin-two-step plymouth-scripts \
       gnome-session gnome-settings-daemon \
+      xdg-user-dirs xdg-user-dirs-gtk nm-connection-editor \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
 
 # Oculus is a Pantheon-only desktop: no GNOME session entries and no gnome-shell/gdm (oculus-session-settings
