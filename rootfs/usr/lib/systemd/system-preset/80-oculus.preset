@@ -1,5 +1,6 @@
 # Oculus Desktop service defaults
 enable greetd.service
+enable oculus-relabel.service
 enable systemd-homed.service
 enable stratisd.service
 enable podman.socket
@@ -15,3 +16,9 @@ enable oculus-bootc-status.timer
 enable oculus-appstream-refresh.service
 enable oculus-flatpak-preinstall.service
 enable cups.socket
+enable switcheroo-control.service
+enable oculus-nvidia-mok-check.service
+enable nvidia-suspend.service
+enable nvidia-resume.service
+enable nvidia-hibernate.service
+enable nvidia-powerd.service

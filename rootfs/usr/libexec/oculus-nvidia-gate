@@ -1,0 +1,51 @@
+#!/bin/sh
+# Oculus Desktop: modprobe `install` hook for nouveau (see /usr/lib/modprobe.d/oculus-nvidia.conf).
+# Runs in the initramfs too, so it only uses shell builtins plus modprobe.
+#
+# Skips loading nouveau when the NVIDIA module will drive every NVIDIA GPU in the machine, and otherwise
+# loads nouveau as usual. "Usable" means:
+#   - the GPU is Turing or newer (PCI device id >= 0x1e00), which is all the open modules support, and
+#   - the module can actually load: Secure Boot is off, or the Oculus module-signing key is enrolled (MOK).
+# Never exits non-zero for the "skip" case, so udev/modprobe do not log failures.
+
+load_nouveau() { exec /usr/sbin/modprobe --ignore-install nouveau; }
+
+[ "$1" = nouveau ] || exit 0
+
+# Unsigned modules are refused when the kernel is locked down (Secure Boot) or enforces signatures.
+sb=0
+if [ -r /sys/kernel/security/lockdown ]; then
+    read -r lockdown < /sys/kernel/security/lockdown
+    case "$lockdown" in *"[none]"*) ;; *) sb=1 ;; esac
+fi
+if [ -r /sys/module/module/parameters/sig_enforce ]; then
+    read -r enforce < /sys/module/module/parameters/sig_enforce
+    [ "$enforce" != Y ] || sb=1
+fi
+
+key_ok=1
+if [ "$sb" = 1 ]; then
+    key_ok=0
+    while read -r line; do
+        case "$line" in *"Oculus Desktop Module Signing"*) key_ok=1; break ;; esac
+    done < /proc/keys
+fi
+
+nvidia_gpu=0
+unsupported=0
+for d in /sys/bus/pci/devices/*; do
+    [ -r "$d/vendor" ] || continue
+    read -r vendor < "$d/vendor"
+    [ "$vendor" = 0x10de ] || continue
+    read -r class < "$d/class"
+    case "$class" in 0x03*) ;; *) continue ;; esac
+    nvidia_gpu=1
+    read -r dev < "$d/device"
+    [ "$(( dev ))" -ge 7680 ] || unsupported=1   # 0x1e00 = 7680
+done
+
+# No NVIDIA GPU at all: nouveau has nothing to bind, load it as stock Fedora would.
+if [ "$nvidia_gpu" = 0 ] || [ "$unsupported" = 1 ] || [ "$key_ok" = 0 ]; then
+    load_nouveau
+fi
+exit 0
