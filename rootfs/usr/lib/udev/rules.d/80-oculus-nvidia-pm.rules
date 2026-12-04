@@ -1,0 +1,15 @@
+# Oculus Desktop: runtime power management for hybrid NVIDIA laptops, so the discrete GPU powers off when
+# nothing uses it (important on battery). Based on NVIDIA's documented rules for fine-grained power
+# management; they only match NVIDIA devices.
+
+# Enable runtime PM for the NVIDIA VGA/3D controller (class 0x03xxxx) and its HDMI audio function.
+ACTION=="bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x030000", TEST=="power/control", ATTR{power/control}="auto"
+ACTION=="bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x030200", TEST=="power/control", ATTR{power/control}="auto"
+ACTION=="bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x040300", TEST=="power/control", ATTR{power/control}="auto"
+
+# Same for the GPU's USB-C / UCSI controller, which otherwise keeps the GPU awake.
+ACTION=="bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x0c0330", TEST=="power/control", ATTR{power/control}="auto"
+ACTION=="bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x0c8000", TEST=="power/control", ATTR{power/control}="auto"
+
+# Re-evaluate Secure Boot / module-key enrollment when an NVIDIA GPU appears (hotplug, eGPU, new card).
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x03*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="oculus-nvidia-mok-check.service"

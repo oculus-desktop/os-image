@@ -1,0 +1,13 @@
+[Unit]
+Description=Check Secure Boot enrollment for the bundled NVIDIA kernel modules
+Documentation=file:///usr/share/oculus/secureboot/README
+ConditionPathExists=/sys/firmware/efi
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=no
+ExecStart=/usr/libexec/oculus-nvidia-mok check
+
+[Install]
+WantedBy=multi-user.target

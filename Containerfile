@@ -2,12 +2,44 @@
 # Oculus Desktop: Pantheon on fedora-bootc.
 ARG FEDORA_VERSION=45
 ARG PANTHEON_REPO_IMAGE=ghcr.io/oculus-desktop/pantheon-repo:latest
+# KERNEL_VERSION pins the image kernel (the /usr/lib/modules name, e.g. 7.0.4-200.fc45.x86_64). CI sets it to the
+# newest kernel the NVIDIA modules build against (see nvidia/README.md); empty keeps the base image's kernel.
+# NVIDIA_VERSION pins the driver; empty takes the newest in NVIDIA's repo.
+ARG KERNEL_VERSION=
+ARG NVIDIA_VERSION=
 FROM ${PANTHEON_REPO_IMAGE} AS pantheon-repo
 
-FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
+# ---------------------------------------------------------------------------
+# 0. Base with exactly one, pinned kernel. Shared by the NVIDIA module build and the final image so both
+#    always see the same kernel.
+# ---------------------------------------------------------------------------
+FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION} AS base
+ARG KERNEL_VERSION
+RUN --mount=type=bind,source=nvidia,target=/nvidia \
+    /nvidia/pin-kernel.sh "${KERNEL_VERSION}"
 
+# ---------------------------------------------------------------------------
+# 0b. NVIDIA open kernel modules: built against the pinned kernel and signed for Secure Boot (MOK). The build
+#     toolchain stays in this stage; only an RPM with the signed modules reaches the final image.
+#     Secret: --secret id=module-signing-key,src=<PEM private key> (pass --build-arg ALLOW_UNSIGNED=1 instead for
+#     local builds, see nvidia/README.md).
+# ---------------------------------------------------------------------------
+FROM base AS nvidia-build
+ARG NVIDIA_VERSION
+ARG ALLOW_UNSIGNED=
+ENV NVIDIA_VERSION=${NVIDIA_VERSION} ALLOW_UNSIGNED=${ALLOW_UNSIGNED}
+RUN --mount=type=bind,source=nvidia,target=/nvidia \
+    --mount=type=secret,id=module-signing-key \
+    /nvidia/build-modules.sh
+
+FROM base
+
+ARG KERNEL_VERSION
+ARG NVIDIA_VERSION
 LABEL org.opencontainers.image.title="Oculus Desktop" \
       org.opencontainers.image.source="https://github.com/oculus-desktop/os-image" \
+      org.oculus.kernel.version="${KERNEL_VERSION}" \
+      org.oculus.nvidia.version="${NVIDIA_VERSION}" \
       containers.bootc="1"
 
 # ---------------------------------------------------------------------------
@@ -82,6 +114,8 @@ RUN dnf -y install \
 # (Orca, speech-dispatcher, brltty for braille) that elementary OS ships by default.
 RUN dnf -y install \
       NetworkManager-wifi NetworkManager-wwan NetworkManager-pptp-gnome wpa_supplicant iw wireguard-tools \
+      linux-firmware iwlwifi-mvm-firmware iwlwifi-mld-firmware iwlwifi-dvm-firmware iwlbluetooth-firmware \
+      realtek-firmware mt7xxx-firmware atheros-firmware brcmfmac-firmware \
       bluez xdg-utils alsa-utils zip \
       google-noto-sans-fonts google-noto-sans-cjk-fonts google-noto-color-emoji-fonts \
       orca speech-dispatcher brltty \
@@ -100,6 +134,18 @@ RUN dnf -y install \
 RUN dnf -y install \
       rsms-inter-fonts tumbler jq libnotify flatpak fwupd greetd greetd-selinux kmscon malcontent malcontent-pam pam_oo7 oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman \
     && dnf clean all
+
+# ---------------------------------------------------------------------------
+# 3b. NVIDIA graphics: signed open kernel modules (built in the nvidia-build stage) plus NVIDIA's userspace
+#     stack from NVIDIA's official repo. The repo is only used at build time. On machines without an NVIDIA
+#     GPU nothing loads these modules (they autoload by PCI alias only).
+# ---------------------------------------------------------------------------
+RUN --mount=type=bind,source=nvidia,target=/nvidia \
+    --mount=type=bind,from=nvidia-build,source=/out,target=/nvidia-out \
+    /nvidia/install-userspace.sh /nvidia-out
+
+# switcheroo-control lets the compositor and apps pick the right GPU on hybrid (Optimus/PRIME) laptops.
+RUN dnf -y install switcheroo-control mokutil && dnf clean all
 
 # ---------------------------------------------------------------------------
 # 4. System overlays (systemd presets, modules-load, dconf defaults, the Oculus Flatpak remote)
@@ -156,5 +202,19 @@ RUN missing="$(grep -vE '^\s*(#|$)' /usr/share/oculus/required-packages.txt | wh
     && if [ -n "$missing" ]; then echo "missing required Oculus packages: $missing" >&2; exit 1; fi \
     && foreign="$(rpm -qa --qf '%{NAME}\n' | grep -E '^(pantheon-|elementary-|switchboard|wingpanel|gala$|sideload$|plank|xdg-desktop-portal-pantheon)' || true)" \
     && if [ -n "$foreign" ]; then echo "non-Oculus Pantheon packages installed: $foreign" >&2; exit 1; fi
+
+# NVIDIA: the modules must exist for the image kernel, match the userspace version and (for CI builds) be signed.
+RUN kver="$(cd /usr/lib/modules && echo *)" \
+    && nv="$(cat /usr/share/oculus/nvidia-version)" \
+    && test "$(modinfo -k "$kver" -F version nvidia)" = "$nv" \
+    && { [ -z "${NVIDIA_VERSION}" ] || test "$nv" = "${NVIDIA_VERSION}"; } \
+    && { [ -z "${KERNEL_VERSION}" ] || test "$kver" = "${KERNEL_VERSION}"; } \
+    && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'nvidia_drm.ko' \
+    && rpm -q nvidia-driver >/dev/null
+
+# Wi-Fi firmware (Intel AX211 = iwlwifi-so-a0-gf-a0, Realtek rtw89, MediaTek mt79xx): vendor firmware is split into
+# subpackages, so fail the build if any is missing rather than shipping an image with no Wi-Fi.
+RUN rpm -q iwlwifi-mvm-firmware realtek-firmware mt7xxx-firmware >/dev/null \
+    && ls /usr/lib/firmware/iwlwifi-so-a0-gf-a0-*.ucode* /usr/lib/firmware/iwlwifi-so-a0-gf-a0.pnvm* >/dev/null
 
 RUN bootc container lint

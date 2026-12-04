@@ -1,0 +1,58 @@
+#!/bin/bash
+# Oculus Desktop: Secure Boot enrollment of the key that signs the bundled NVIDIA kernel modules.
+#   oculus-nvidia-mok check    write /run/oculus/mok-status.json (runs at every boot and on GPU hotplug)
+#   oculus-nvidia-mok enroll   queue the key for MokManager; the one-time password is read from stdin
+#                              (run through pkexec by System Settings)
+# Status values:
+#   not-needed          Secure Boot is off, no NVIDIA GPU, or modules are not signed with our key
+#   enrolled            the key is already trusted by the firmware
+#   needs-enrollment    Secure Boot + NVIDIA GPU + key not enrolled: the user should enroll it
+#   pending-reboot      an enrollment is queued; finish it in MokManager on the next boot
+set -euo pipefail
+
+CERT=/usr/share/oculus/secureboot/oculus-module-signing.der
+STATUS=/run/oculus/mok-status.json
+STATE=/var/lib/oculus/mok-state.json
+
+has_nvidia_gpu() {
+    local d
+    for d in /sys/bus/pci/devices/*; do
+        [ "$(cat "$d/vendor" 2>/dev/null)" = 0x10de ] || continue
+        case "$(cat "$d/class" 2>/dev/null)" in 0x03*) return 0 ;; esac
+    done
+    return 1
+}
+
+secure_boot_enabled() { mokutil --sb-state 2>/dev/null | grep -qi 'SecureBoot enabled'; }
+
+write_status() {
+    local status="$1"
+    mkdir -p "$(dirname "$STATUS")"
+    printf '{"status":"%s","secure_boot":%s,"nvidia_gpu":%s}\n' "$status" \
+        "$(secure_boot_enabled && echo true || echo false)" "$(has_nvidia_gpu && echo true || echo false)" > "$STATUS.tmp"
+    mv "$STATUS.tmp" "$STATUS"
+}
+
+case "${1:-}" in
+check)
+    if [ ! -d /sys/firmware/efi ] || [ ! -r "$CERT" ] || ! secure_boot_enabled || ! has_nvidia_gpu \
+       || [ "$(jq -r .modules_signed /usr/share/oculus/versions.json 2>/dev/null)" != true ]; then
+        write_status not-needed
+    elif mokutil --test-key "$CERT" 2>/dev/null | grep -qi 'already enrolled'; then
+        write_status enrolled
+    elif mokutil --list-new 2>/dev/null | grep -q 'Oculus Desktop Module Signing'; then
+        write_status pending-reboot
+    else
+        write_status needs-enrollment
+    fi
+    ;;
+enroll)
+    [ "$(id -u)" = 0 ] || { echo "must run as root (use pkexec)" >&2; exit 1; }
+    IFS= read -r password
+    [ "${#password}" -ge 8 ] || { echo "password must be at least 8 characters" >&2; exit 1; }
+    printf '%s\n%s\n' "$password" "$password" | mokutil --import "$CERT"
+    "$0" check
+    ;;
+*)
+    echo "usage: $0 check|enroll" >&2; exit 2 ;;
+esac

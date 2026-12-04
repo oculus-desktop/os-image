@@ -26,12 +26,67 @@ jobs:
     permissions:
       contents: read
       packages: write
+      issues: write # report a kernel held back for NVIDIA
       id-token: write # keyless cosign via GitHub OIDC
     steps:
       - uses: actions/checkout@v4
 
+      # Module-signing key for the NVIDIA kernel modules (Secure Boot / MOK). Not available to pull requests
+      # from forks: those build unsigned modules, which is fine for validation but never published.
+      - name: Module signing key
+        id: key
+        env:
+          MODULE_SIGNING_KEY: ${{ secrets.MODULE_SIGNING_KEY }}
+        run: |
+          if [ -n "$MODULE_SIGNING_KEY" ]; then
+            install -m600 /dev/null "$RUNNER_TEMP/module-signing.key"
+            printf '%s\n' "$MODULE_SIGNING_KEY" > "$RUNNER_TEMP/module-signing.key"
+            echo "file=$RUNNER_TEMP/module-signing.key" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "MODULE_SIGNING_KEY is not set: refusing to publish an image with unsigned NVIDIA modules" >&2
+            exit 1
+          fi
+
+      # Pick the newest NVIDIA driver and the newest kernel it builds against. The kernel is held back when the
+      # newest one is incompatible; if none builds, this fails and the previously published image stays current.
+      - name: Select NVIDIA driver and kernel
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          MODULE_KEY_FILE: ${{ steps.key.outputs.file }}
+        run: nvidia/ci-select.sh "$IMAGE" .
+
+      - name: Report held-back kernel
+        if: steps.select.outputs.held_back == 'true' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Kernel ${{ steps.select.outputs.newest_kernel }} held back: incompatible with NVIDIA ${{ steps.select.outputs.nvidia_version }}"
+          body="The image uses kernel ${{ steps.select.outputs.kernel_version }}, the newest that builds with NVIDIA ${{ steps.select.outputs.nvidia_version }}. It retries the newest kernel every night and closes this issue when it works."
+          existing="$(gh issue list --label kernel-holdback --state open --json number --jq '.[0].number' || true)"
+          if [ -n "$existing" ]; then gh issue edit "$existing" --title "$title" --body "$body"
+          else gh issue create --label kernel-holdback --title "$title" --body "$body"; fi
+
+      - name: Close held-back kernel issue
+        if: steps.select.outputs.held_back == 'false' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(gh issue list --label kernel-holdback --state open --json number --jq '.[].number'); do
+            gh issue close "$n" --comment "The newest kernel works with NVIDIA ${{ steps.select.outputs.nvidia_version }} again."
+          done
+
       - name: Build image
-        run: podman build --pull=always -t "$IMAGE:ci" .
+        env:
+          KEY_FILE: ${{ steps.key.outputs.file }}
+        run: |
+          args=(--pull=always
+                --build-arg "KERNEL_VERSION=${{ steps.select.outputs.kernel_version }}"
+                --build-arg "NVIDIA_VERSION=${{ steps.select.outputs.nvidia_version }}"
+                --label "org.oculus.base.digest=${{ steps.select.outputs.base_digest }}")
+          if [ -n "$KEY_FILE" ]; then args+=(--secret "id=module-signing-key,src=$KEY_FILE")
+          else args+=(--build-arg ALLOW_UNSIGNED=1); fi
+          podman build "${args[@]}" -t "$IMAGE:ci" .
 
       - name: bootc container lint
         run: podman run --rm "$IMAGE:ci" bootc container lint
