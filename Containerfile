@@ -97,6 +97,7 @@ RUN mkdir -p /etc/dconf/profile \
 RUN kver="$(cd /usr/lib/modules && echo *)" \
     && dracut --force --kver "$kver" "/usr/lib/modules/$kver/initramfs.img" \
     && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'usr/share/plymouth/themes/oculus/oculus.plymouth' \
+    && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'Plymouth.ttf -> /usr/share/fonts/rsms-inter-fonts/Inter-Regular.ttf' \
     && grep -q '^Theme=oculus' /etc/plymouth/plymouthd.conf
 
 # ---------------------------------------------------------------------------
