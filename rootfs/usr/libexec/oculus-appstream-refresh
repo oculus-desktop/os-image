@@ -4,14 +4,17 @@
 # ostree gives every deployed file the same mtime (1970-01-01), so appstream's
 # local-metainfo cache is never invalidated by an image update and AppCenter
 # keeps showing metadata from the previous image. The booted deployment id
-# (the ostree= karg) changes on every update or rollback, so it keys a stamp
-# in /var; the cache is only rebuilt when it differs.
+# (the ostree= karg, resolved to /ostree/deploy/<stateroot>/deploy/<csum>.<n>)
+# changes on every update or rollback, so it keys a stamp in /var; the cache is
+# only rebuilt when it differs. The hash inside the karg itself is the boot
+# (kernel + initramfs) checksum and does not change for userland-only updates.
 set -u
 
 stamp_dir=/var/lib/oculus
 stamp="$stamp_dir/appstream-cache.stamp"
 
 deployment="$(sed -n 's/.* ostree=\([^ ]*\).*/\1/p' /proc/cmdline)"
+[ -n "$deployment" ] && deployment="$(readlink -f "$deployment" 2>/dev/null || echo "$deployment")"
 # Without an ostree= karg we cannot key anything: rebuild (cheap) on every boot.
 [ -n "$deployment" ] || deployment="unknown-$(cat /proc/sys/kernel/random/boot_id)"
 
