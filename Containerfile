@@ -98,7 +98,7 @@ RUN dnf -y install \
     && dnf clean all
 
 RUN dnf -y install \
-      rsms-inter-fonts tumbler jq libnotify flatpak fwupd greetd greetd-selinux kmscon malcontent malcontent-pam pam_oo7 oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman \
+      rsms-inter-fonts tumbler jq libnotify flatpak dbus-daemon fwupd greetd greetd-selinux kmscon malcontent malcontent-pam pam_oo7 oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman \
     && dnf clean all
 
 # ---------------------------------------------------------------------------
@@ -115,7 +115,8 @@ RUN mkdir -p /etc/dconf/profile \
     && authselect select custom/oculus with-silent-lastlog with-systemd-homed --force \
     && ln -sf firewalld-workstation.conf /etc/firewalld/firewalld.conf \
     && systemctl preset-all --preset-mode=enable-only \
-    && systemctl --global preset-all --preset-mode=enable-only
+    && systemctl --global preset-all --preset-mode=enable-only \
+    && systemctl mask flatpak-add-fedora-repos.service
 
 # The only preinstalled Flatpak remote is Oculus Apps (/etc/flatpak/remotes.d/oculus.flatpakrepo). The browser and the
 # other default apps are installed from it on first boot (oculus-flatpak-preinstall). Fedora and Flathub definitions are
