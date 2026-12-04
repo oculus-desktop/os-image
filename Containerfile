@@ -209,7 +209,7 @@ RUN kver="$(cd /usr/lib/modules && echo *)" \
     && test "$(modinfo -k "$kver" -F version nvidia)" = "$nv" \
     && { [ -z "${NVIDIA_VERSION}" ] || test "$nv" = "${NVIDIA_VERSION}"; } \
     && { [ -z "${KERNEL_VERSION}" ] || test "$kver" = "${KERNEL_VERSION}"; } \
-    && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'nvidia_drm.ko' \
+    && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -Eq 'nvidia-drm\.ko' \
     && rpm -q nvidia-driver >/dev/null
 
 # Wi-Fi firmware (Intel AX211 = iwlwifi-so-a0-gf-a0, Realtek rtw89, MediaTek mt79xx): vendor firmware is split into
