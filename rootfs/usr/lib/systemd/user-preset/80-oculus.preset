@@ -1,2 +1,5 @@
 # Oculus Desktop user service defaults
 enable oculus-update-notifier.timer
+# Secret Service (oo7): started at login; also bus-activatable via
+# /usr/share/dbus-1/services/org.freedesktop.secrets.service (Fedora ships no activation file)
+enable oo7-daemon.service
