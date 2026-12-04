@@ -82,7 +82,7 @@ RUN dnf -y install \
 # (Orca, speech-dispatcher, brltty for braille) that elementary OS ships by default.
 RUN dnf -y install \
       NetworkManager-wifi NetworkManager-wwan NetworkManager-pptp-gnome wpa_supplicant iw wireguard-tools \
-      bluez xdg-user-dirs xdg-user-dirs-gtk xdg-utils alsa-utils zip \
+      bluez xdg-utils alsa-utils zip \
       google-noto-sans-fonts google-noto-sans-cjk-fonts google-noto-color-emoji-fonts \
       orca speech-dispatcher brltty \
     && dnf clean all
