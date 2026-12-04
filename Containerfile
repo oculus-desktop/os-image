@@ -85,10 +85,20 @@ RUN mkdir -p /etc/dconf/profile \
     && authselect create-profile oculus -b local --symlink-meta --symlink-pam \
     && sed -i 's/^hosts:.*/hosts:      files myhostname malcontent {if "with-mdns4":mdns4_minimal [NOTFOUND=return]} resolve [!UNAVAIL=return] dns/' /etc/authselect/custom/oculus/nsswitch.conf \
     && authselect select custom/oculus with-silent-lastlog with-systemd-homed --force \
+    && ln -sf firewalld-workstation.conf /etc/firewalld/firewalld.conf \
     && systemctl preset-all --preset-mode=enable-only \
     && systemctl --global preset-all --preset-mode=enable-only \
     && flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo \
     && flatpak remote-add --if-not-exists --system appcenter https://flatpak.elementary.io/repo.flatpakrepo || true
+
+# Firewall: Fedora Workstation's own firewalld setup (zone FedoraWorkstation: dhcpv6-client, ssh, samba-client and
+# every port >= 1025, so the user's own apps work and unsolicited traffic to system ports is rejected).
+# firewalld's %post only selects it when os-release says VARIANT_ID=workstation, which Oculus does not, so
+# link firewalld-workstation.conf like Fedora does (above). Fail the build if the default ever drifts.
+RUN test "$(readlink /etc/firewalld/firewalld.conf)" = firewalld-workstation.conf \
+    && test "$(firewall-offline-cmd --get-default-zone)" = FedoraWorkstation \
+    && firewall-offline-cmd --check-config \
+    && systemctl is-enabled firewalld.service
 
 # ---------------------------------------------------------------------------
 # 5. Initramfs: bake the oculus Plymouth theme (Theme=oculus in /etc/plymouth/plymouthd.conf) into the bootc initrd
