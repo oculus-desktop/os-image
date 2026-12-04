@@ -1,0 +1,13 @@
+# Flatpak apps installed from the oculus remote on first boot (one app ID per line).
+# The same default set elementary OS ships as Flatpaks, plus the browser. oculus-flatpak-preinstall installs each
+# entry once: an app the user later removes is not reinstalled, and a newly added line appears after an image update.
+io.elementary.calculator
+io.elementary.calendar
+io.elementary.camera
+io.elementary.mail
+io.elementary.music
+io.elementary.photos
+io.elementary.screenshot
+io.elementary.tasks
+io.elementary.videos
+org.gnome.Epiphany

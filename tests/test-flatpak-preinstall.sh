@@ -1,0 +1,41 @@
+#!/bin/bash
+# Mock-based test for rootfs/usr/libexec/oculus-flatpak-preinstall.
+# Shims `flatpak` on PATH and checks: installs once, skips installed apps, a removed app is not reinstalled,
+# and a failed install makes the script exit non-zero and is retried.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+script="$here/../rootfs/usr/libexec/oculus-flatpak-preinstall"
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/bin"
+
+cat > "$work/bin/flatpak" <<'EOF'
+#!/bin/bash
+case "$1" in
+  info) grep -qx "${@: -1}" "$MOCK_INSTALLED" ;;
+  install)
+    id="${@: -1}"
+    echo "$id" >> "$MOCK_CALLS"
+    [ "$id" = "$MOCK_FAIL" ] && exit 1
+    echo "$id" >> "$MOCK_INSTALLED" ;;
+esac
+EOF
+chmod +x "$work/bin/flatpak"
+export PATH="$work/bin:$PATH" MOCK_INSTALLED="$work/installed" MOCK_CALLS="$work/calls" MOCK_FAIL=""
+export OCULUS_PREINSTALL_LIST="$work/list" OCULUS_PREINSTALL_STATE="$work/state"
+printf '# comment\n\napp.one\napp.two extra\napp.three\n' > "$OCULUS_PREINSTALL_LIST"
+: > "$work/calls"; echo app.three > "$MOCK_INSTALLED"
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+"$script" 2>/dev/null || fail "first run should succeed"
+[ "$(sort "$work/calls" | tr '\n' ' ')" = "app.one app.two " ] || fail "installs only the missing apps: $(cat "$work/calls")"
+
+: > "$work/calls"; grep -vx app.one "$MOCK_INSTALLED" > "$work/tmp"; mv "$work/tmp" "$MOCK_INSTALLED"
+"$script" 2>/dev/null || fail "second run should succeed"
+[ ! -s "$work/calls" ] || fail "an app the user removed must not come back: $(cat "$work/calls")"
+
+printf 'app.four\n' >> "$OCULUS_PREINSTALL_LIST"; export MOCK_FAIL=app.four
+if "$script" 2>/dev/null; then fail "a failed install must exit non-zero"; fi
+: > "$work/calls"; export MOCK_FAIL=""
+"$script" 2>/dev/null || fail "retry should succeed"
+[ "$(cat "$work/calls")" = "app.four" ] || fail "the failed app is retried: $(cat "$work/calls")"
+echo "ok"

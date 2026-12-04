@@ -1,0 +1,16 @@
+[Unit]
+Description=Install the default Oculus apps from the Oculus remote
+ConditionPathExists=/run/ostree-booted
+ConditionPathExists=/usr/share/oculus/preinstall.list
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/oculus-flatpak-preinstall
+Restart=on-failure
+RestartSec=5min
+
+[Install]
+WantedBy=multi-user.target

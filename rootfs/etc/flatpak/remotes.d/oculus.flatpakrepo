@@ -1,0 +1,6 @@
+[Flatpak Repo]
+Title=Oculus Apps
+Url=oci+https://flatpakrepo.oculusdesktop.com
+Homepage=https://github.com/oculus-desktop
+Comment=Apps curated for Oculus Desktop
+Description=Apps curated and built for Oculus Desktop

@@ -1,0 +1,22 @@
+#!/bin/bash
+# Install the default apps in /usr/share/oculus/preinstall.list from the oculus remote.
+# A marker per app in /var/lib/oculus/preinstall records that it was handled, so removing an app sticks.
+# Exits non-zero when any install failed (for example no network yet) so systemd retries the unit.
+set -u
+list=${OCULUS_PREINSTALL_LIST:-/usr/share/oculus/preinstall.list}
+state=${OCULUS_PREINSTALL_STATE:-/var/lib/oculus/preinstall}
+mkdir -p "$state"
+status=0
+while read -r id _; do
+    case "$id" in ''|\#*) continue ;; esac
+    [ -e "$state/$id" ] && continue
+    if flatpak info --system "$id" >/dev/null 2>&1; then
+        touch "$state/$id"
+    elif flatpak install --system --noninteractive -y oculus "$id"; then
+        touch "$state/$id"
+    else
+        echo "oculus-flatpak-preinstall: could not install $id" >&2
+        status=1
+    fi
+done < "$list"
+exit $status

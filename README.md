@@ -10,10 +10,10 @@ Instead of installing packages one at a time, the entire OS is defined here as a
 | # | Layer | Contents |
 |---|---|---|
 | 0 | Base | `quay.io/fedora/fedora-bootc` (composefs root) |
-| 1 | Codecs | RPM Fusion, Cisco OpenH264, GStreamer plugins for Epiphany |
+| 1 | Codecs | RPM Fusion, Cisco OpenH264, GStreamer plugins for Epiphany (a Flatpak) |
 | 2 | Desktop | Pantheon: `gala`, `wingpanel`, `switchboard`, `elementary-files`, ... |
-| 3 | System tools | `epiphany`, `flatpak`, `kmscon`, `malcontent`, `oo7`, `stratisd`, `podman` |
-| 4 | Overlays | `rootfs/` copied over `/`: presets, `modules-load.d`, dconf, Flathub |
+| 3 | System tools | `flatpak`, `kmscon`, `malcontent`, `oo7`, `stratisd`, `podman` |
+| 4 | Overlays | `rootfs/` copied over `/`: presets, `modules-load.d`, dconf, the Oculus Flatpak remote, the first-boot app installer |
 | 5 | Validation | `bootc container lint` |
 
 ```text

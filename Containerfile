@@ -98,11 +98,11 @@ RUN dnf -y install \
     && dnf clean all
 
 RUN dnf -y install \
-      rsms-inter-fonts tumbler jq libnotify epiphany flatpak fwupd greetd greetd-selinux kmscon malcontent malcontent-pam pam_oo7 oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman \
+      rsms-inter-fonts tumbler jq libnotify flatpak fwupd greetd greetd-selinux kmscon malcontent malcontent-pam pam_oo7 oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman \
     && dnf clean all
 
 # ---------------------------------------------------------------------------
-# 4. System overlays (systemd presets, modules-load, dconf defaults, Flathub)
+# 4. System overlays (systemd presets, modules-load, dconf defaults, the Oculus Flatpak remote)
 # ---------------------------------------------------------------------------
 # malcontent web filtering needs `malcontent` in nsswitch hosts (authselect custom profile, see docs/system-integration.md in malcontent).
 # Overlays go in /etc (bootc lint rejects /usr/etc inside container images).
@@ -115,9 +115,17 @@ RUN mkdir -p /etc/dconf/profile \
     && authselect select custom/oculus with-silent-lastlog with-systemd-homed --force \
     && ln -sf firewalld-workstation.conf /etc/firewalld/firewalld.conf \
     && systemctl preset-all --preset-mode=enable-only \
-    && systemctl --global preset-all --preset-mode=enable-only \
-    && flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo \
-    && flatpak remote-add --if-not-exists --system appcenter https://flatpak.elementary.io/repo.flatpakrepo || true
+    && systemctl --global preset-all --preset-mode=enable-only
+
+# The only preinstalled Flatpak remote is Oculus Apps (/etc/flatpak/remotes.d/oculus.flatpakrepo). The browser and the
+# other default apps are installed from it on first boot (oculus-flatpak-preinstall). Fedora and Flathub definitions are
+# in /usr/share/oculus/remotes/ and are only added when the user switches them on in Software.
+# Apps shipped in this image as RPMs must not show up again from those optional remotes, so list their IDs in a filter.
+RUN mkdir -p /usr/share/oculus/filters \
+    && { echo '# Generated at image build time: apps this image ships as RPMs (from their AppStream metainfo)'; \
+         cat /usr/share/metainfo/*.xml /usr/share/appdata/*.xml 2>/dev/null | grep -o '<id[^>]*>[^<]*</id>' \
+           | sed -E 's#</?id[^>]*>##g; s#\.desktop$##' | sort -u | sed 's/^/deny /'; } \
+       > /usr/share/oculus/filters/in-image-apps.filter
 
 # Firewall: Fedora Workstation's own firewalld setup (zone FedoraWorkstation: dhcpv6-client, ssh, samba-client and
 # every port >= 1025, so the user's own apps work and unsolicited traffic to system ports is rejected).
