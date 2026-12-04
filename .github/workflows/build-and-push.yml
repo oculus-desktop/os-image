@@ -50,7 +50,11 @@ jobs:
         run: |
           DATE_TAG="$(date -u +%Y%m%d)"
           echo "date_tag=$DATE_TAG" >> "$GITHUB_OUTPUT"
-          TAGS="latest $DATE_TAG"
+          # Release stream tag: the installer ISO for VERSION_ID installs, and installed systems follow, this tag
+          STREAM="$(podman run --rm --entrypoint cat "$IMAGE:ci" /usr/lib/os-release | sed -n 's/^VERSION_ID=//p' | tr -d '"')"
+          [ -n "$STREAM" ] || { echo "cannot read VERSION_ID from the image"; exit 1; }
+          echo "stream=$STREAM" >> "$GITHUB_OUTPUT"
+          TAGS="latest $DATE_TAG $STREAM"
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then TAGS="$TAGS ${GITHUB_REF_NAME}"; fi
           for t in $TAGS; do podman tag "$IMAGE:ci" "$IMAGE:$t"; done
           podman push --digestfile digest "$IMAGE:latest"
