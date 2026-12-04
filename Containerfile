@@ -43,6 +43,8 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-applications oculus-settings-bluetooth oculus-settings-mouse-touchpad \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits \
+      oculus-sideload oculus-settings-notifications oculus-settings-onlineaccounts \
+      oculus-settings-printers oculus-settings-sharing oculus-settings-wacom oculus-monitor oculus-contractor oculus-shortcut-overlay \
       oculus-release oculus-backgrounds oculus-plymouth-theme plymouth plymouth-plugin-two-step plymouth-scripts \
       gnome-session gnome-settings-daemon \
       xdg-user-dirs xdg-user-dirs-gtk nm-connection-editor \
@@ -66,6 +68,33 @@ RUN dnf -y install \
       glibc-langpack-pt glibc-langpack-nl glibc-langpack-pl glibc-langpack-ru glibc-langpack-uk \
       glibc-langpack-tr glibc-langpack-sv glibc-langpack-ja glibc-langpack-ko glibc-langpack-zh \
       glibc-langpack-ar glibc-langpack-he glibc-langpack-hi \
+    && dnf clean all
+
+# Backends for the Printers, Sharing, Online Accounts and Wacom panels (runtime Requires of the plugs too).
+# Printers: cups + cups-pk-helper (polkit-gated changes). Sharing: per-user rygel (DLNA). Online Accounts:
+# evolution-data-server sources plus Fedora's gnome-online-accounts for OAuth providers (Google, Microsoft).
+RUN dnf -y install \
+      cups cups-pk-helper rygel evolution-data-server gnome-online-accounts gnome-online-accounts-gtk libwacom \
+    && dnf clean all
+
+# Wi-Fi, mobile broadband and VPN backends for the Network panel; bluez for Bluetooth; user folders (Music, Videos,
+# Pictures) for Files and the Sharing panel; fallback fonts so emoji and CJK text render; and the screen reader stack
+# (Orca, speech-dispatcher, brltty for braille) that elementary OS ships by default.
+RUN dnf -y install \
+      NetworkManager-wifi NetworkManager-wwan NetworkManager-pptp-gnome wpa_supplicant iw wireguard-tools \
+      bluez xdg-user-dirs xdg-user-dirs-gtk xdg-utils alsa-utils zip \
+      google-noto-sans-fonts google-noto-sans-cjk-fonts google-noto-color-emoji-fonts \
+      orca speech-dispatcher brltty \
+    && dnf clean all
+
+# Input methods for Chinese, Japanese, Korean, Vietnamese and others (Keyboard panel -> Input Method), HP and common
+# non-driverless printer drivers (the Printers panel uses cups + cups-pk-helper), VM integration (SPICE clipboard and
+# resize), FUSE-backed GVfs mounts for Files, and htop, matching what elementary OS ships.
+RUN dnf -y install \
+      ibus-hangul ibus-libpinyin ibus-m17n ibus-table ibus-table-chinese ibus-table-chinese-cangjie \
+      ibus-table-chinese-quick ibus-table-chinese-wubi-jidian ibus-mozc ibus-anthy ibus-chewing ibus-unikey \
+      hplip foomatic-db-ppds foo2zjs printer-driver-brlaser splix c2esp pnm2ppa ptouch-driver \
+      spice-vdagent gvfs-fuse htop \
     && dnf clean all
 
 RUN dnf -y install \
@@ -113,4 +142,11 @@ RUN kver="$(cd /usr/lib/modules && echo *)" \
 # ---------------------------------------------------------------------------
 # 6. Final validation
 # ---------------------------------------------------------------------------
+# Every default Oculus component must come from its oculus-* fork, and no upstream Pantheon package may have
+# slipped in as a dependency. The list is shipped in the image so tests can use it too.
+RUN missing="$(grep -vE '^\s*(#|$)' /usr/share/oculus/required-packages.txt | while read -r p; do rpm -q --quiet "$p" || echo "$p"; done)" \
+    && if [ -n "$missing" ]; then echo "missing required Oculus packages: $missing" >&2; exit 1; fi \
+    && foreign="$(rpm -qa --qf '%{NAME}\n' | grep -E '^(pantheon-|elementary-|switchboard|wingpanel|gala$|sideload$|plank|xdg-desktop-portal-pantheon)' || true)" \
+    && if [ -n "$foreign" ]; then echo "non-Oculus Pantheon packages installed: $foreign" >&2; exit 1; fi
+
 RUN bootc container lint

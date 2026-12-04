@@ -13,3 +13,4 @@ enable malcontent-webd-update.service
 enable malcontent-webd-update.timer
 enable oculus-bootc-status.timer
 enable oculus-appstream-refresh.service
+enable cups.socket
