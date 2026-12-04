@@ -9,6 +9,9 @@ set -u
 dir=${OCULUS_RUN_DIR:-/run/oculus}
 mkdir -p "$dir" && chmod 755 "$dir"
 
+tmp=""
+trap '[ -n "$tmp" ] && rm -f "$tmp"' EXIT
+
 publish() {  # publish <target> <tmpfile>
     chmod 644 "$2" && mv -f "$2" "$1"
 }
