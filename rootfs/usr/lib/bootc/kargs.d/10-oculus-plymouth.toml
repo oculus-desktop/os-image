@@ -1,0 +1,4 @@
+# Plymouth treats a serial console on the kernel command line (for example console=ttyS0 added by
+# bootc-image-builder for VMs) as a reason to force details mode, so the splash never shows.
+# This keeps the boot splash on the graphical console and leaves the serial console working.
+kargs = ["plymouth.ignore-serial-consoles"]

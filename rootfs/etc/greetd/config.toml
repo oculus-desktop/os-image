@@ -3,6 +3,8 @@
 [terminal]
 vt = 1
 
+# gala/greeter stdout+stderr go to the journal instead of tty1: otherwise "libmutter-Message: Running
+# Mutter(Gala)..." flashes on the console between the Plymouth splash and the greeter.
 [default_session]
-command = "env GALA_SESSION_TYPE=greeter XDG_CURRENT_DESKTOP=Pantheon gala --wayland"
+command = "systemd-cat -t oculus-greeter env GALA_SESSION_TYPE=greeter XDG_CURRENT_DESKTOP=Pantheon gala --wayland"
 user = "greetd"
