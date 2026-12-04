@@ -1,12 +1,14 @@
 #!/bin/bash
 # Oculus Desktop: notify once per staged OS image that a restart will finish the update.
-# Runs as a user service (oculus-update-notifier.timer). Reads `bootc status --format=json`.
+# Runs as a user service (oculus-update-notifier.timer). Reads the bootc status snapshot (/run/oculus/bootc-status.json).
 set -u
 
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/oculus"
 state_file="$state_dir/last-notified-digest"
 
-status_json=$(bootc status --format=json 2>/dev/null) || exit 0
+# `bootc status` needs root; read the snapshot published by oculus-bootc-status.service.
+status_file="${OCULUS_BOOTC_STATUS:-/run/oculus/bootc-status.json}"
+status_json=$(cat "$status_file" 2>/dev/null) || exit 0
 digest=$(jq -r '.status.staged.image.imageDigest // empty' <<<"$status_json" 2>/dev/null) || exit 0
 
 # Nothing staged: nothing to tell the user.

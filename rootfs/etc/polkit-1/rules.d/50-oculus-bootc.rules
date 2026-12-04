@@ -21,4 +21,13 @@ polkit.addRule(function(action, subject) {
             return polkit.Result.YES;
         }
     }
+
+    // Refresh the unprivileged status snapshot after a UI-driven upgrade/rollback.
+    if (action.id === "org.freedesktop.policykit.exec" &&
+        action.lookup("program") === "/usr/libexec/oculus-bootc-status-snapshot") {
+        var snap = action.lookup("command_line") || "";
+        if (/^\/usr\/libexec\/oculus-bootc-status-snapshot( --force-check)?$/.test(snap)) {
+            return polkit.Result.YES;
+        }
+    }
 });

@@ -1,0 +1,9 @@
+[Unit]
+Description=Periodically publish bootc status
+
+[Timer]
+OnStartupSec=30s
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

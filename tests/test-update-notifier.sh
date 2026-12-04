@@ -22,6 +22,7 @@ echo "reboot" >> "$MOCK_NOTIFY_LOG"
 EOF
 chmod +x "$work"/bin/*
 
+export OCULUS_BOOTC_STATUS="$work/status.json"
 export PATH="$work/bin:$PATH" XDG_STATE_HOME="$work/state" MOCK_NOTIFY_LOG="$work/log" MOCK_BOOTC_JSON="$work/status.json"
 : > "$work/log"
 fail() { echo "FAIL: $*" >&2; exit 1; }

@@ -1,0 +1,9 @@
+#!/bin/bash
+# Exit 0 when it is fine to use the network for background OS updates, 1 when the connection is metered.
+# NetworkManager Metered: 0 unknown, 1 yes, 2 no, 3 guess-yes, 4 guess-no. Unknown or no NetworkManager: allow.
+state=$(busctl --system get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
+    org.freedesktop.NetworkManager Metered 2>/dev/null | awk '{print $2}')
+case "$state" in
+    1|3) exit 1 ;;
+    *) exit 0 ;;
+esac

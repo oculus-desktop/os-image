@@ -11,3 +11,4 @@ enable bootc-fetch-apply-updates.timer
 enable malcontent-webd.service
 enable malcontent-webd-update.service
 enable malcontent-webd-update.timer
+enable oculus-bootc-status.timer
