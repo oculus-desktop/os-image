@@ -5,9 +5,17 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  # pantheon-repo was rebuilt (oculus-desktop/packages)
+  repository_dispatch:
+    types: [pantheon-repo-updated]
   schedule:
-    - cron: "0 6 * * 1"
+    - cron: "0 6 * * *"
   workflow_dispatch:
+
+# Builds publish the same tags: never run two at once
+concurrency:
+  group: build-and-push
+  cancel-in-progress: false
 
 env:
   IMAGE: ghcr.io/oculus-desktop/os-image
@@ -40,7 +48,9 @@ jobs:
         if: github.event_name != 'pull_request'
         id: push
         run: |
-          TAGS="latest $(date -u +%Y%m%d)"
+          DATE_TAG="$(date -u +%Y%m%d)"
+          echo "date_tag=$DATE_TAG" >> "$GITHUB_OUTPUT"
+          TAGS="latest $DATE_TAG"
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then TAGS="$TAGS ${GITHUB_REF_NAME}"; fi
           for t in $TAGS; do podman tag "$IMAGE:ci" "$IMAGE:$t"; done
           podman push --digestfile digest "$IMAGE:latest"
@@ -53,3 +63,24 @@ jobs:
           # cosign does not read podman's auth, so log in with its own credential store
           echo "${{ secrets.GITHUB_TOKEN }}" | cosign login ghcr.io -u "${{ github.actor }}" --password-stdin
           cosign sign --yes "$IMAGE@${{ steps.push.outputs.digest }}"
+
+      - name: Create dispatch token
+        if: github.event_name != 'pull_request'
+        id: app
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.OCULUS_APP_ID }}
+          private-key: ${{ secrets.OCULUS_APP_PRIVATE_KEY }}
+          owner: oculus-desktop
+          repositories: installer
+
+      - name: Dispatch os-image-release to installer
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          gh api repos/oculus-desktop/installer/dispatches \
+            -f event_type=os-image-release \
+            -F "client_payload[image_tag]=${{ steps.push.outputs.date_tag }}" \
+            -F "client_payload[image_digest]=${{ steps.push.outputs.digest }}" \
+            -F "client_payload[image]=$IMAGE@${{ steps.push.outputs.digest }}"

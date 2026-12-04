@@ -21,9 +21,8 @@ rootfs/etc/modules-load.d/ntsync.conf          load ntsync at boot
 rootfs/etc/dconf/db/local.d/00-oculus-defaults Pantheon + Epiphany defaults, default wallpaper
 rootfs/etc/plymouth/plymouthd.conf             Theme=oculus (theme ships in oculus-plymouth-theme)
 rootfs/usr/lib/systemd/system-preset/80-oculus.preset  greetd, homed, stratisd, podman.socket
+rootfs/usr/libexec/oculus-greetd-config        greetd start: greeter, or first-boot setup while no user exists
 ```
-
-> Several package names are marked `TODO(verify)` in the `Containerfile`. They must be checked against the target Fedora release.
 
 ## Build and test locally
 ```bash
@@ -81,3 +80,13 @@ add its `glibc-langpack-<lang>` there, or install `glibc-all-langpacks` to offer
 - SELinux: `/usr/bin/greetd` is `xdm_exec_t` on Fedora 45 and `greetd-selinux` allows `xdm_t` -> `unconfined_t`;
   `xdm_t` can read `accountsd_var_lib_t` (AccountsService) and `var_lib_t` (`/var/lib/oculus-greeter`). No custom
   policy module is needed.
+
+## First boot and Live ISO
+A fresh install has no user. While `/var/lib/oculus/initial-setup.done` is missing and no regular user exists,
+`greetd` starts the `oculus-initial-setup` session (user `oculus-setup`) instead of the greeter; it creates the
+first user with systemd-homed and restarts greetd. The Live ISO is built from this image by
+[`installer`](https://github.com/oculus-desktop/installer); `liveuser` and autologin exist only there.
+
+## Release chain
+`packages` (`pantheon-repo-updated`) or a push to `main` or the nightly schedule rebuilds this image; after signing it
+sends `os-image-release` to `installer`. See the release pipeline doc in `oculus-desktop/docs`.

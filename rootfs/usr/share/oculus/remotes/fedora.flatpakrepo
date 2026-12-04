@@ -1,0 +1,6 @@
+[Flatpak Repo]
+Title=Fedora Flatpaks
+Url=oci+https://registry.fedoraproject.org
+Homepage=https://fedoraproject.org/
+Comment=Flatpaks built and reviewed by the Fedora Project
+Description=Applications packaged by Fedora as Flatpaks

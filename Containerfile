@@ -1,6 +1,5 @@
 # syntax=docker/dockerfile:1
 # Oculus Desktop: Pantheon on fedora-bootc.
-# TODO(verify): confirm the tag exists; fall back to the latest stable fedora-bootc.
 ARG FEDORA_VERSION=45
 ARG PANTHEON_REPO_IMAGE=ghcr.io/oculus-desktop/pantheon-repo:latest
 FROM ${PANTHEON_REPO_IMAGE} AS pantheon-repo
@@ -36,7 +35,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-daemon oculus-settings oculus-applications-menu oculus-files oculus-terminal \
       oculus-stylesheet oculus-icons oculus-sound-theme oculus-wallpapers oculus-default-settings \
       oculus-pantheon-agent-polkit oculus-portals oculus-notifications oculus-quick-settings \
-      oculus-onboarding oculus-pantheon-wayland oculus-granite \
+      oculus-onboarding oculus-initial-setup oculus-pantheon-wayland oculus-granite \
       oculus-panel-bluetooth oculus-panel-datetime oculus-panel-keyboard oculus-panel-network \
       oculus-panel-nightlight oculus-panel-notifications oculus-panel-power oculus-panel-sound \
       oculus-settings-desktop oculus-settings-display oculus-settings-network oculus-settings-sound \
