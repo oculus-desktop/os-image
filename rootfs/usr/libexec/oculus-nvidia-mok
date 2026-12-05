@@ -29,7 +29,11 @@ has_nvidia_gpu() {
     return 1
 }
 
-secure_boot_enabled() { mokutil --sb-state 2>/dev/null | grep -qi 'SecureBoot enabled'; }
+# mokutil exits non-zero for answers like "already enrolled", and with pipefail a `mokutil | grep -q` pipeline then fails
+# even when grep matches. Capture the output first and match on that.
+mok() { mokutil "$@" 2>/dev/null || true; }
+
+secure_boot_enabled() { grep -qi 'SecureBoot enabled' <<<"$(mok --sb-state)"; }
 
 write_status() {
     local status="$1"
@@ -46,9 +50,9 @@ check)
     if [ ! -d /sys/firmware/efi ] || [ ! -r "$CERT" ] || ! secure_boot_enabled || ! has_nvidia_gpu \
        || [ "$(jq -r .modules_signed /usr/share/oculus/versions.json 2>/dev/null)" != true ]; then
         write_status not-needed
-    elif mokutil --test-key "$CERT" 2>/dev/null | grep -qi 'already enrolled'; then
+    elif grep -qi 'already enrolled' <<<"$(mok --test-key "$CERT")"; then
         write_status enrolled
-    elif mokutil --list-new 2>/dev/null | grep -q 'Oculus Desktop Module Signing'; then
+    elif grep -q 'Oculus Desktop Module Signing' <<<"$(mok --list-new)"; then
         write_status pending-reboot
     elif [ ! -e /var/lib/oculus/initial-setup.done ]; then
         # First boot after an install (or an upgrade that created the system before this existed): queue it now
