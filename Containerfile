@@ -7,6 +7,9 @@ ARG PANTHEON_REPO_IMAGE=ghcr.io/oculus-desktop/pantheon-repo:latest
 # NVIDIA_VERSION pins the driver; empty takes the newest in NVIDIA's repo.
 ARG KERNEL_VERSION=
 ARG NVIDIA_VERSION=
+# NVIDIA_MODULES: where the compiled NVIDIA kmod RPM comes from. The default builds it here (stage nvidia-build);
+# CI passes a registry image holding a previous build for the same kernel/driver/signing key (nvidia/ci-select.sh).
+ARG NVIDIA_MODULES=nvidia-build
 FROM ${PANTHEON_REPO_IMAGE} AS pantheon-repo
 
 # ---------------------------------------------------------------------------
@@ -31,6 +34,13 @@ ENV NVIDIA_VERSION=${NVIDIA_VERSION} ALLOW_UNSIGNED=${ALLOW_UNSIGNED}
 RUN --mount=type=bind,source=nvidia,target=/nvidia \
     --mount=type=secret,id=module-signing-key \
     /nvidia/build-modules.sh
+
+# Just the built modules (/out), small enough to cache in the registry between CI runs.
+FROM scratch AS nvidia-artifact
+LABEL org.opencontainers.image.source="https://github.com/oculus-desktop/os-image"
+COPY --from=nvidia-build /out /out
+
+FROM ${NVIDIA_MODULES} AS nvidia-out
 
 FROM base
 
@@ -141,7 +151,7 @@ RUN dnf -y install \
 #     GPU nothing loads these modules (they autoload by PCI alias only).
 # ---------------------------------------------------------------------------
 RUN --mount=type=bind,source=nvidia,target=/nvidia \
-    --mount=type=bind,from=nvidia-build,source=/out,target=/nvidia-out \
+    --mount=type=bind,from=nvidia-out,source=/out,target=/nvidia-out \
     /nvidia/install-userspace.sh /nvidia-out
 
 # switcheroo-control lets the compositor and apps pick the right GPU on hybrid (Optimus/PRIME) laptops.

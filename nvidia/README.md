@@ -16,7 +16,13 @@ Oculus ships NVIDIA's **official open kernel modules** and userspace driver in t
 
 `ci-select.sh` builds the `nvidia-build` target against candidate kernels newest to oldest and publishes with the first one
 that works (the nightly run retries the newest each time). A held-back kernel opens a `kernel-holdback` issue. If no kernel
-builds, CI fails and the previously published image stays `:latest`. The chosen versions are image labels
+builds, CI fails and the previously published image stays `:latest`.
+
+**Module cache.** The compiled modules (`/out` of `nvidia-build`) are cached as a small image
+`ghcr.io/oculus-desktop/os-image-nvidia:<kernel>_<driver>_<signing cert or unsigned>_<scripts hash>_<ISO week>` and pulled instead of
+recompiled when the key matches; the `NVIDIA_MODULES` build arg points the `Containerfile` at it. Changing the kernel, driver,
+signing certificate or `build-modules.sh`/`lib.sh`/`pin-kernel.sh`, or a new ISO week, misses the cache and rebuilds. Pull
+requests never read or write it from forks and fall back to building `nvidia-build` in place. The chosen versions are image labels
 (`org.oculus.kernel.version`, `org.oculus.nvidia.version`) and `/usr/share/oculus/versions.json`. The live ISO reads the
 same labels so it uses the identical kernel.
 

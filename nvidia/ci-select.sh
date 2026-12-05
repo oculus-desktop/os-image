@@ -1,7 +1,8 @@
 #!/bin/bash
 # CI: decide what to build. Picks the NVIDIA driver and the newest kernel it builds against, holding the
 # kernel back when the newest one does not work. Writes key=value lines to $GITHUB_OUTPUT (or stdout):
-#   nvidia_version, kernel_version, newest_kernel, held_back, changed (true|false), base_digest
+#   nvidia_version, kernel_version, newest_kernel, held_back, changed (true|false), base_digest, nvidia_modules
+#   (nvidia_modules: registry ref of the cached/pushed compiled modules, empty when the build must compile them)
 # Usage: ci-select.sh <image-ref> <build-context-dir>
 # Env:   EVENT_NAME (github event), MODULE_KEY_FILE (optional signing key), FEDORA_VERSION (default 45)
 set -euo pipefail
@@ -35,14 +36,37 @@ if [ -n "${MODULE_KEY_FILE:-}" ] && [ -s "$MODULE_KEY_FILE" ]; then
     secret_args=(--secret "id=module-signing-key,src=$MODULE_KEY_FILE"); unsigned=""
 fi
 
+# The compiled modules depend only on kernel, driver, signing key and the build scripts, so a successful build is
+# cached in the registry (small image, just /out) and reused until any of those change or the ISO week rolls over
+# (the week bounds how stale a cached build can get, e.g. after toolchain updates in the base image).
+if [ -n "$unsigned" ]; then mode_key=unsigned
+else mode_key="$(sha256sum "$here/oculus-module-signing.der" | cut -c1-8)"; fi
+scripts_key="$(cat "$here/build-modules.sh" "$here/lib.sh" "$here/pin-kernel.sh" | sha256sum | cut -c1-8)"
+week="$(date -u +%G%V)"
+cache_repo="$image-nvidia"
+can_push=""
+[ "${EVENT_NAME:-}" != pull_request ] && podman login --get-login ghcr.io >/dev/null 2>&1 && can_push=1
+
 chosen=""
+modules=""
 for k in $candidates; do
     echo "::group::NVIDIA $nvidia against kernel $k" >&2
-    if podman build -q --target nvidia-build \
+    ref="$cache_repo:$(printf '%s_%s_%s_%s_%s' "$k" "$nvidia" "$mode_key" "$scripts_key" "$week" | tr -c 'A-Za-z0-9_.-' '_')"
+    if podman pull -q "$ref" >/dev/null 2>&1; then
+        echo "cached NVIDIA modules for kernel $k: $ref" >&2
+        chosen="$k"; modules="$ref"; echo "::endgroup::" >&2; break
+    fi
+    if podman build -q --target nvidia-artifact \
          --build-arg "FEDORA_VERSION=$fedora" --build-arg "KERNEL_VERSION=$k" \
          --build-arg "NVIDIA_VERSION=$nvidia" --build-arg "ALLOW_UNSIGNED=$unsigned" \
          "${secret_args[@]}" -t "localhost/nvidia-gate:$k" "$ctx" >&2; then
-        chosen="$k"; echo "::endgroup::" >&2; break
+        chosen="$k"
+        # Best effort: a failed cache push only costs the next run a rebuild (modules="" falls back to nvidia-build)
+        if [ -n "$can_push" ] && podman tag "localhost/nvidia-gate:$k" "$ref" \
+             && podman push -q --retry 3 --retry-delay 15s "$ref" >&2; then
+            modules="$ref"
+        fi
+        echo "::endgroup::" >&2; break
     fi
     echo "kernel $k does not build with NVIDIA $nvidia" >&2
     echo "::endgroup::" >&2
@@ -57,4 +81,5 @@ changed=false
 {
     echo "nvidia_version=$nvidia"; echo "kernel_version=$chosen"; echo "newest_kernel=$newest"
     echo "held_back=$held"; echo "changed=$changed"; echo "base_digest=$base_digest"
+    echo "nvidia_modules=$modules"
 } >> "$out"

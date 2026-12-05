@@ -56,6 +56,10 @@ jobs:
 
       # Pick the newest NVIDIA driver and the newest kernel it builds against. The kernel is held back when the
       # newest one is incompatible; if none builds, this fails and the previously published image stays current.
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+
       - name: Select NVIDIA driver and kernel
         id: select
         env:
@@ -91,6 +95,7 @@ jobs:
                 --build-arg "KERNEL_VERSION=${{ steps.select.outputs.kernel_version }}"
                 --build-arg "NVIDIA_VERSION=${{ steps.select.outputs.nvidia_version }}"
                 --label "org.oculus.base.digest=${{ steps.select.outputs.base_digest }}")
+          [ -z "${{ steps.select.outputs.nvidia_modules }}" ] || args+=(--build-arg "NVIDIA_MODULES=${{ steps.select.outputs.nvidia_modules }}")
           if [ -n "$KEY_FILE" ]; then args+=(--secret "id=module-signing-key,src=$KEY_FILE")
           else args+=(--build-arg ALLOW_UNSIGNED=1); fi
           podman build "${args[@]}" -t "$IMAGE:ci" .
@@ -101,10 +106,6 @@ jobs:
       - name: Install cosign
         if: github.event_name != 'pull_request'
         uses: sigstore/cosign-installer@v3
-
-      - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
 
       - name: Tag and push
         if: github.event_name != 'pull_request'
@@ -119,8 +120,8 @@ jobs:
           TAGS="latest $DATE_TAG $STREAM"
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then TAGS="$TAGS ${GITHUB_REF_NAME}"; fi
           for t in $TAGS; do podman tag "$IMAGE:ci" "$IMAGE:$t"; done
-          podman push --digestfile digest "$IMAGE:latest"
-          for t in $TAGS; do podman push "$IMAGE:$t"; done
+          podman push --retry 3 --retry-delay 15s --digestfile digest "$IMAGE:latest"
+          for t in $TAGS; do podman push --retry 3 --retry-delay 15s "$IMAGE:$t"; done
           echo "digest=$(cat digest)" >> "$GITHUB_OUTPUT"
 
       - name: Sign image (keyless)
