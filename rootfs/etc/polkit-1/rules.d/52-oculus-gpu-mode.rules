@@ -1,0 +1,16 @@
+// Oculus Desktop: let active, local administrators read and change the graphics mode (Intel only / NVIDIA only /
+// Hybrid) from Quick Settings and System Settings. Reading the status needs no prompt. Changing the mode stages a
+// kernel argument for the next boot, so it asks an administrator to authenticate.
+polkit.addRule(function(action, subject) {
+    if (action.id === "org.freedesktop.policykit.exec" &&
+        action.lookup("program") === "/usr/libexec/oculus-gpu-mode" &&
+        subject.active && subject.local && subject.isInGroup("wheel")) {
+        var cmd = action.lookup("command_line") || "";
+        if (/^\/usr\/libexec\/oculus-gpu-mode status$/.test(cmd)) {
+            return polkit.Result.YES;
+        }
+        if (/^\/usr\/libexec\/oculus-gpu-mode set (intel|hybrid|nvidia)$/.test(cmd)) {
+            return polkit.Result.AUTH_ADMIN_KEEP;
+        }
+    }
+});

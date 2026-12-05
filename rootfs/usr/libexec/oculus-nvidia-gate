@@ -1,16 +1,39 @@
 #!/bin/sh
-# Oculus Desktop: modprobe `install` hook for nouveau (see /usr/lib/modprobe.d/oculus-nvidia.conf).
+# Oculus Desktop: modprobe `install` hook for the GPU kernel modules (see /usr/lib/modprobe.d/oculus-nvidia.conf).
 # Runs in the initramfs too, so it only uses shell builtins plus modprobe.
 #
-# Skips loading nouveau when the NVIDIA module will drive every NVIDIA GPU in the machine, and otherwise
-# loads nouveau as usual. "Usable" means:
+# Graphics mode (kernel argument oculus_gpu=intel|nvidia, set by /usr/libexec/oculus-gpu-mode; absent = hybrid):
+#   oculus_gpu=intel   nothing is loaded for the NVIDIA GPU, neither nvidia nor nouveau, so it stays unbound
+#                      (the udev rule 81-oculus-gpu-mode.rules then removes it from the bus to power it off)
+#   otherwise          nvidia modules load normally
+#
+# For nouveau, the hook skips loading when the NVIDIA module will drive every NVIDIA GPU in the machine, and
+# otherwise loads nouveau as usual. "Usable" means:
 #   - the GPU is Turing or newer (PCI device id >= 0x1e00), which is all the open modules support, and
 #   - the module can actually load: Secure Boot is off, or the Oculus module-signing key is enrolled (MOK).
 # Never exits non-zero for the "skip" case, so udev/modprobe do not log failures.
 
+set -f
+mode=
+if [ -r /proc/cmdline ]; then
+    read -r cmdline < /proc/cmdline
+    for word in $cmdline; do
+        case "$word" in oculus_gpu=*) mode="${word#oculus_gpu=}" ;; esac
+    done
+fi
+
+case "$1" in
+nvidia|nvidia_modeset|nvidia_uvm|nvidia_drm)
+    [ "$mode" != intel ] || exit 0
+    exec /usr/sbin/modprobe --ignore-install "$1"
+    ;;
+nouveau) ;;
+*) exit 0 ;;
+esac
+
 load_nouveau() { exec /usr/sbin/modprobe --ignore-install nouveau; }
 
-[ "$1" = nouveau ] || exit 0
+[ "$mode" != intel ] || exit 0
 
 # Unsigned modules are refused when the kernel is locked down (Secure Boot) or enforces signatures.
 sb=0

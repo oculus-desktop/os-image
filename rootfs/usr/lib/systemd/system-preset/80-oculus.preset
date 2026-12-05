@@ -19,6 +19,7 @@ enable oculus-flatpak-preinstall.service
 enable cups.socket
 enable switcheroo-control.service
 enable oculus-nvidia-mok-check.service
+enable oculus-gpu-mode-status.service
 enable nvidia-suspend.service
 enable nvidia-resume.service
 enable nvidia-hibernate.service

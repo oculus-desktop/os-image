@@ -1,0 +1,14 @@
+[Unit]
+Description=Publish the graphics mode of this machine
+Documentation=file:///usr/libexec/oculus-gpu-mode
+After=local-fs.target oculus-nvidia-mok-check.service
+# Before the greeter, so the session knows the mode from the start
+Before=greetd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=no
+ExecStart=/usr/libexec/oculus-gpu-mode status
+
+[Install]
+WantedBy=multi-user.target

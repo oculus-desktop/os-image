@@ -1,0 +1,121 @@
+#!/bin/bash
+# Oculus Desktop: graphics mode of an NVIDIA Optimus laptop.
+#   oculus-gpu-mode status        write /run/oculus/gpu-mode.json (runs at every boot and when a GPU appears)
+#   oculus-gpu-mode set MODE      choose hybrid | intel | nvidia for the next boot (root; System Settings and Quick
+#                                 Settings run it through pkexec, which asks an administrator to authenticate)
+#
+# How a mode is applied: the choice is stored as the kernel argument oculus_gpu=intel|nvidia (nothing for hybrid)
+# through `bootc loader-entries set-options-for-source`, so it survives image updates. At boot it is read by
+#   /usr/libexec/oculus-nvidia-gate          (modprobe hook, also inside the initramfs)
+#   /usr/lib/udev/rules.d/81-oculus-gpu-mode.rules
+# Changing the mode needs a restart: the NVIDIA modules are loaded very early, so a clean switch is a fresh boot.
+set -euo pipefail
+
+STATUS=/run/oculus/gpu-mode.json
+STATE_DIR=/var/lib/oculus
+SAVED="$STATE_DIR/gpu-mode"
+SOURCE=oculus-gpu-mode
+MOK_STATUS=/run/oculus/mok-status.json
+
+cmdline_mode() {
+    local word
+    for word in $(cat /proc/cmdline 2>/dev/null || true); do
+        case "$word" in oculus_gpu=intel) echo intel; return ;; oculus_gpu=nvidia) echo nvidia; return ;; esac
+    done
+    echo hybrid
+}
+
+# Vendor of the GPU(s) on the PCI bus whose class is display (VGA / 3D controller)
+gpu_vendors() {
+    local d vendor
+    for d in /sys/bus/pci/devices/*; do
+        case "$(cat "$d/class" 2>/dev/null || true)" in 0x03*) ;; *) continue ;; esac
+        vendor="$(cat "$d/vendor" 2>/dev/null || true)"
+        case "$vendor" in 0x10de) echo nvidia ;; 0x8086) echo intel ;; 0x1002) echo amd ;; *) echo other ;; esac
+    done
+}
+
+# Which GPU drives the built-in display: look at the card that owns the eDP/LVDS connector
+panel_gpu() {
+    local c vendor
+    for c in /sys/class/drm/card*-eDP-* /sys/class/drm/card*-LVDS-*; do
+        [ -e "$c" ] || continue
+        vendor="$(cat "$c/device/vendor" 2>/dev/null || true)"
+        case "$vendor" in 0x10de) echo nvidia; return ;; 0x8086) echo intel; return ;; 0x1002) echo amd; return ;; esac
+    done
+    echo unknown
+}
+
+# The NVIDIA modules cannot load under Secure Boot until the Oculus signing key is enrolled
+nvidia_blocked() {
+    [ -r "$MOK_STATUS" ] || return 1
+    case "$(jq -r .status "$MOK_STATUS" 2>/dev/null || true)" in needs-enrollment|pending-reboot) return 0 ;; esac
+    return 1
+}
+
+saved_mode() {
+    local m
+    m="$(cat "$SAVED" 2>/dev/null || true)"
+    case "$m" in intel|nvidia|hybrid) echo "$m" ;; *) cmdline_mode ;; esac
+}
+
+write_status() {
+    local vendors nvidia=false other=false applied saved panel available=false reason=none integrated=""
+    vendors="$(gpu_vendors | sort -u | tr '\n' ' ')"
+    case " $vendors" in *" nvidia "*) nvidia=true ;; esac
+    case " $vendors" in *" intel "*) other=true; integrated=intel ;; esac
+    case " $vendors" in *" amd "*) other=true; [ -n "$integrated" ] || integrated=amd ;; esac
+    applied="$(cmdline_mode)"
+    saved="$(saved_mode)"
+    panel="$(panel_gpu)"
+
+    if [ "$applied" = intel ] && [ "$other" = true ]; then
+        # Intel only: the NVIDIA GPU was removed from the bus at boot, so it can no longer be seen
+        nvidia=true
+    fi
+    if [ "$nvidia" != true ]; then
+        reason=no-nvidia
+    elif [ "$other" != true ]; then
+        reason=no-integrated-gpu
+    elif nvidia_blocked; then
+        reason=secure-boot
+    else
+        available=true
+    fi
+    # Switching away from Intel-only or to it is always possible when both GPUs exist; the Secure Boot reason only
+    # matters for the modes that need the NVIDIA modules.
+
+    mkdir -p "$(dirname "$STATUS")"
+    printf '{"mode":"%s","applied":"%s","restart_needed":%s,"available":%s,"reason":"%s","nvidia_gpu":%s,"integrated_gpu":%s,"integrated_vendor":"%s","panel_gpu":"%s"}\n' \
+        "$saved" "$applied" "$([ "$saved" != "$applied" ] && echo true || echo false)" "$available" "$reason" \
+        "$nvidia" "$other" "$integrated" "$panel" > "$STATUS.tmp"
+    chmod 644 "$STATUS.tmp"
+    mv "$STATUS.tmp" "$STATUS"
+}
+
+case "${1:-}" in
+status)
+    write_status
+    ;;
+set)
+    [ "$(id -u)" = 0 ] || { echo "must run as root (use pkexec)" >&2; exit 1; }
+    mode="${2:-}"
+    case "$mode" in hybrid|intel|nvidia) ;; *) echo "usage: $0 set hybrid|intel|nvidia" >&2; exit 2 ;; esac
+    if [ "$mode" != intel ] && nvidia_blocked; then
+        echo "NVIDIA graphics are waiting for Secure Boot approval; finish that first" >&2
+        exit 3
+    fi
+    mkdir -p "$STATE_DIR"
+    if [ "$mode" = hybrid ]; then
+        bootc loader-entries set-options-for-source --source "$SOURCE"
+    else
+        bootc loader-entries set-options-for-source --source "$SOURCE" --options "oculus_gpu=$mode"
+    fi
+    echo "$mode" > "$SAVED"
+    write_status
+    ;;
+*)
+    echo "usage: $0 status | set hybrid|intel|nvidia" >&2
+    exit 2
+    ;;
+esac
