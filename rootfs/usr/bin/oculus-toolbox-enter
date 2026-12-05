@@ -9,7 +9,7 @@ if [ -n "$(toolbox list --containers 2>/dev/null | tail -n +2)" ]; then
     exec toolbox enter
 fi
 
-release=$(. /usr/lib/os-release 2>/dev/null; printf %s "$FEDORA_VERSION_ID")
+release=$(. /usr/lib/os-release 2>/dev/null; printf %s "$BASE_VERSION_ID")
 [ -n "$release" ] || release=$(rpm -E %fedora 2>/dev/null)
 case "$release" in
     ''|*[!0-9]*) echo "cannot determine the Fedora release for the toolbox image" >&2; exit 1 ;;
