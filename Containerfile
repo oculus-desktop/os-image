@@ -132,7 +132,7 @@ RUN dnf -y install \
     && dnf clean all
 
 RUN dnf -y install \
-      rsms-inter-fonts tumbler jq libnotify flatpak dbus-daemon fwupd greetd greetd-selinux kmscon malcontent malcontent-pam pam_oo7 oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman \
+      rsms-inter-fonts tumbler jq libnotify flatpak dbus-daemon fwupd greetd greetd-selinux kmscon malcontent malcontent-pam pam_oo7 oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman toolbox \
     && dnf clean all
 
 # ---------------------------------------------------------------------------

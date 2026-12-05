@@ -1,0 +1,31 @@
+#!/bin/sh
+# Oculus Desktop: make sure a user has subordinate UID/GID ranges (/etc/subuid, /etc/subgid).
+# systemd-homed users have no /etc/passwd entry, so useradd never allocates ranges for them, and rootless podman
+# (and so Toolbox) fails with "missing subgid and/or subuid ranges for user ...". Called with a user name or UID by
+# user@.service (ExecStartPre) and by oculus-initial-setup. Idempotent. Never fails the login.
+arg="$1"
+[ -n "$arg" ] || exit 0
+user=$(getent passwd "$arg" | cut -d: -f1)
+[ -n "$user" ] || exit 0
+# Only regular users; system accounts and root never run rootless containers
+uid=$(getent passwd "$user" | cut -d: -f3)
+[ "$uid" -ge 1000 ] 2>/dev/null || exit 0
+
+COUNT=65536
+MIN_START=524288
+
+add_range() {
+    file=$1
+    [ -f "$file" ] || : > "$file"
+    grep -q "^${user}:" "$file" && return 0
+    # Next free range: after the highest existing end, never below MIN_START
+    start=$(awk -F: -v min="$MIN_START" 'BEGIN { next_start = min } NF >= 3 { e = $2 + $3; if (e > next_start) next_start = e } END { print next_start }' "$file")
+    printf '%s:%s:%s\n' "$user" "$start" "$COUNT" >> "$file"
+}
+
+(
+    flock 9
+    add_range /etc/subuid
+    add_range /etc/subgid
+) 9>/run/oculus-subids.lock
+exit 0
