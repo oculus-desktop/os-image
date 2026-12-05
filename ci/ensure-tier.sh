@@ -10,7 +10,7 @@
 # Outputs (GITHUB_OUTPUT): tier (image@digest to pass as FEDORA_TIER, empty = build tier 1 inside the final build),
 #                          tier_rebuilt (true|false)
 # Env: IMAGE, CHANNEL (latest|dev), CAN_PUSH (1|""), KERNEL_VERSION, NVIDIA_VERSION, NVIDIA_MODULES (ref, may be empty),
-#      BASE_DIGEST, KEY_FILE (module signing key, only used when NVIDIA_MODULES is empty), FORCE (1 = always rebuild)
+#      AUTHFILE (registry auth file for rechunk), BASE_DIGEST, KEY_FILE (module signing key, only used when NVIDIA_MODULES is empty), FORCE (1 = always rebuild)
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$here/.."
 . "$here/lib.sh"
@@ -55,6 +55,10 @@ if [ -n "${NVIDIA_MODULES:-}" ]; then args+=(--build-arg "NVIDIA_MODULES=$NVIDIA
 elif [ -n "${KEY_FILE:-}" ]; then args+=(--secret "id=module-signing-key,src=$KEY_FILE")
 else args+=(--build-arg ALLOW_UNSIGNED=1); fi
 podman build "${args[@]}" -t "$repo:ci" "$root" >&2
+# Regroup by package, following the published tier 1: a Fedora update then re-ships only the packages that changed,
+# not whole dnf layers. Only done here, on the days tier 1 rebuilds; Oculus-only builds never pay for it. (Rechunking
+# the final image too would lump the seed, initramfs and rootfs/ into one layer that any Oculus change rewrites.)
+ci/rechunk.sh "$repo:ci" "$repo:$channel" >&2
 for t in "$channel" "$(date -u +%Y%m%d)-$channel"; do podman tag "$repo:ci" "$repo:$t"; done
 push_retry --digestfile "$root/tier-digest" "$repo:$channel" >&2
 push_retry "$repo:$(date -u +%Y%m%d)-$channel" >&2

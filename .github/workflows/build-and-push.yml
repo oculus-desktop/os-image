@@ -123,7 +123,10 @@ jobs:
           BASE_DIGEST: ${{ steps.select.outputs.base_digest }}
           KEY_FILE: ${{ steps.key.outputs.file }}
           FORCE: ${{ inputs.force_rebuild && '1' || '' }}
-        run: ci/ensure-tier.sh
+        run: |
+          export AUTHFILE="$RUNNER_TEMP/ghcr-auth.json"
+          podman login --authfile "$AUTHFILE" ghcr.io -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}" >/dev/null
+          ci/ensure-tier.sh
 
       - name: Flatpak seed
         id: seed
