@@ -66,7 +66,7 @@ add its `glibc-langpack-<lang>` there, or install `glibc-all-langpacks` to offer
 | Security & Privacy → Firewall | `org.fedoraproject.FirewallD1` | `firewalld` |
 | Date & Time | `systemd-timedated` + `chronyd` | `chrony` |
 | Language & Region | `systemd-localed`, AccountsService | `accountsservice`, `glibc-langpack-*` |
-| Power | `upower`, `power-profiles-daemon`, gala `BrightnessManager` | `upower`, `power-profiles-daemon` |
+| Power | `upower`, `tuned-ppd`, gala `BrightnessManager` | `upower`, `tuned-ppd` |
 
 ## greetd integration notes (Fedora 45)
 

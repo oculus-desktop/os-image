@@ -72,14 +72,14 @@ RUN dnf -y install \
 # the final image. Local test: --build-arg PANTHEON_REPO_IMAGE=localhost/pantheon-repo
 RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
     printf '[oculus-pantheon]\nname=Oculus Pantheon (build-time)\nbaseurl=file:///localrepo\nenabled=1\ngpgcheck=0\n' > /etc/yum.repos.d/oculus-pantheon.repo \
-    && dnf -y install \
+    && dnf -y install tuned-ppd \
       oculus-gala oculus-wingpanel oculus-dock oculus-greeter oculus-session-settings \
       oculus-settings-daemon oculus-settings oculus-applications-menu oculus-files oculus-terminal \
       oculus-stylesheet oculus-icons oculus-sound-theme oculus-wallpapers oculus-default-settings \
       oculus-pantheon-agent-polkit oculus-portals oculus-notifications oculus-quick-settings \
       oculus-onboarding oculus-initial-setup oculus-pantheon-wayland oculus-granite \
       oculus-panel-bluetooth oculus-panel-datetime oculus-panel-keyboard oculus-panel-network \
-      oculus-panel-nightlight oculus-panel-notifications oculus-panel-power oculus-panel-sound \
+      oculus-panel-nightlight oculus-panel-notifications oculus-panel-power oculus-panel-sni oculus-panel-sound \
       oculus-settings-desktop oculus-settings-display oculus-settings-network oculus-settings-sound \
       oculus-settings-system oculus-settings-useraccounts oculus-settings-power oculus-settings-keyboard \
       oculus-settings-applications oculus-settings-bluetooth oculus-settings-mouse-touchpad \
@@ -101,11 +101,13 @@ RUN ! ls /usr/share/wayland-sessions/ /usr/share/xsessions/ 2>/dev/null | grep -
 # ---------------------------------------------------------------------------
 # 3. System tools
 # ---------------------------------------------------------------------------
-# firewalld, chrony, upower, power-profiles-daemon, accountsservice and iio-sensor-proxy back the
-# Language & Region, Date & Time, Power and Security & Privacy panels. /usr is read-only at runtime,
+# firewalld, chrony, upower, tuned-ppd, accountsservice and iio-sensor-proxy back the
+# Language & Region, Date & Time, Power and Security & Privacy panels. tuned-ppd provides `ppd-service`
+# (it replaces power-profiles-daemon and keeps the net.hadess.PowerProfiles D-Bus API); gamemode lets
+# games request the Performance profile (see ADR 0007); localsearch is the file index behind Slingshot file search and bc powers its calculator. /usr is read-only at runtime,
 # so every locale a user may pick must be baked in here (see docs: Locales).
 RUN dnf -y install \
-      firewalld chrony upower power-profiles-daemon accountsservice iio-sensor-proxy \
+      firewalld chrony upower tuned tuned-ppd gamemode localsearch bc accountsservice iio-sensor-proxy \
       glibc-langpack-en glibc-langpack-de glibc-langpack-fr glibc-langpack-es glibc-langpack-it \
       glibc-langpack-pt glibc-langpack-nl glibc-langpack-pl glibc-langpack-ru glibc-langpack-uk \
       glibc-langpack-tr glibc-langpack-sv glibc-langpack-ja glibc-langpack-ko glibc-langpack-zh \

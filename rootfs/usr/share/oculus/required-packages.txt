@@ -27,6 +27,7 @@ oculus-panel-network
 oculus-panel-nightlight
 oculus-panel-notifications
 oculus-panel-power
+oculus-panel-sni
 oculus-panel-sound
 oculus-settings
 oculus-settings-applications
