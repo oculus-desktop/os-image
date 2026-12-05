@@ -1,0 +1,20 @@
+#!/bin/sh
+# Oculus Desktop: enter the user's Toolbox, creating one first from the Fedora image that matches this release
+# (Oculus is built on Fedora but its os-release has ID=oculus, so plain "toolbox create" cannot pick a distro).
+# Used by Terminal's "New Tab in Toolbox".
+command -v toolbox >/dev/null 2>&1 || { echo "toolbox is not installed" >&2; exit 1; }
+
+# Any existing toolbox container: just enter the default one
+if [ -n "$(toolbox list --containers 2>/dev/null | tail -n +2)" ]; then
+    exec toolbox enter
+fi
+
+release=$(. /usr/lib/os-release 2>/dev/null; printf %s "$FEDORA_VERSION_ID")
+[ -n "$release" ] || release=$(rpm -E %fedora 2>/dev/null)
+case "$release" in
+    ''|*[!0-9]*) echo "cannot determine the Fedora release for the toolbox image" >&2; exit 1 ;;
+esac
+
+echo "Creating a Fedora $release toolbox (downloads the image on first use)..."
+toolbox create --assumeyes --distro fedora --release "$release" || exit $?
+exec toolbox enter
