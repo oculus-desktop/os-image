@@ -3,6 +3,8 @@ Description=Check Secure Boot enrollment for the bundled NVIDIA kernel modules
 Documentation=file:///usr/share/oculus/secureboot/README
 ConditionPathExists=/sys/firmware/efi
 After=local-fs.target
+# Before the greeter, so first-run setup can tell the user about the approval
+Before=greetd.service
 
 [Service]
 Type=oneshot

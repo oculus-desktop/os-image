@@ -1,8 +1,11 @@
 #!/bin/bash
 # Oculus Desktop: Secure Boot enrollment of the key that signs the bundled NVIDIA kernel modules.
 #   oculus-nvidia-mok check    write /run/oculus/mok-status.json (runs at every boot and on GPU hotplug)
-#   oculus-nvidia-mok enroll   queue the key for MokManager; the one-time password is read from stdin
-#                              (run through pkexec by System Settings)
+#   oculus-nvidia-mok enroll   queue the key for MokManager (run through pkexec by System Settings). The password
+#                              MokManager asks for is the fixed, public one below: it only proves that someone is at the
+#                              keyboard during boot, and nothing remembers or hides it. Same approach as Universal Blue.
+# On a machine that has not finished first-run setup, `check` queues the key by itself, so the setup wizard
+# only has to tell the user what to do at the next restart.
 # Status values:
 #   not-needed          Secure Boot is off, no NVIDIA GPU, or modules are not signed with our key
 #   enrolled            the key is already trusted by the firmware
@@ -10,6 +13,9 @@
 #   pending-reboot      an enrollment is queued; finish it in MokManager on the next boot
 set -euo pipefail
 
+# Typed at the blue MokManager screen (US keyboard layout there), so lowercase letters only. Keep in sync with
+# oculus-initial-setup (NvidiaView) and oculus-settings-system (NvidiaSecureBoot).
+PASSWORD=oculusdesktop
 CERT=/usr/share/oculus/secureboot/oculus-module-signing.der
 STATUS=/run/oculus/mok-status.json
 STATE=/var/lib/oculus/mok-state.json
@@ -33,6 +39,8 @@ write_status() {
     mv "$STATUS.tmp" "$STATUS"
 }
 
+queue_key() { printf '%s\n%s\n' "$PASSWORD" "$PASSWORD" | mokutil --import "$CERT"; }
+
 case "${1:-}" in
 check)
     if [ ! -d /sys/firmware/efi ] || [ ! -r "$CERT" ] || ! secure_boot_enabled || ! has_nvidia_gpu \
@@ -42,15 +50,17 @@ check)
         write_status enrolled
     elif mokutil --list-new 2>/dev/null | grep -q 'Oculus Desktop Module Signing'; then
         write_status pending-reboot
+    elif [ ! -e /var/lib/oculus/initial-setup.done ]; then
+        # First boot after an install (or an upgrade that created the system before this existed): queue it now
+        queue_key
+        write_status pending-reboot
     else
         write_status needs-enrollment
     fi
     ;;
 enroll)
     [ "$(id -u)" = 0 ] || { echo "must run as root (use pkexec)" >&2; exit 1; }
-    IFS= read -r password
-    [ "${#password}" -ge 8 ] || { echo "password must be at least 8 characters" >&2; exit 1; }
-    printf '%s\n%s\n' "$password" "$password" | mokutil --import "$CERT"
+    queue_key
     "$0" check
     ;;
 *)
