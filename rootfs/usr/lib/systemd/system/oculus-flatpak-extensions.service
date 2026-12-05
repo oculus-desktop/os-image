@@ -1,0 +1,16 @@
+[Unit]
+Description=Install the Flatpak runtime extensions (codecs, GPU drivers) from the Oculus remote
+ConditionPathExists=/run/ostree-booted
+ConditionPathExists=/usr/share/oculus/extensions.list
+Wants=network-online.target
+After=network-online.target oculus-flatpak-seed.service oculus-flatpak-preinstall.service systemd-modules-load.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/oculus-flatpak-extensions
+Restart=on-failure
+RestartSec=5min
+
+[Install]
+WantedBy=multi-user.target

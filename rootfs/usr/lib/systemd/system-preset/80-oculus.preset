@@ -16,6 +16,8 @@ enable oculus-bootc-status.timer
 enable oculus-appstream-refresh.service
 enable oculus-flatpak-seed.service
 enable oculus-flatpak-preinstall.service
+enable oculus-flatpak-extensions.service
+enable oculus-flatpak-extensions.timer
 enable cups.socket
 enable switcheroo-control.service
 enable oculus-nvidia-mok-check.service

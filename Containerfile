@@ -89,14 +89,13 @@ FROM base AS fedora-tier
 LABEL org.opencontainers.image.source="https://github.com/oculus-desktop/os-image"
 
 # ---------------------------------------------------------------------------
-# 1. Codecs: RPM Fusion + Cisco OpenH264 + GStreamer (for Epiphany playback)
+# 1. Codecs: Fedora's free set + Cisco OpenH264 + GStreamer (for Epiphany playback)
 # ---------------------------------------------------------------------------
-# Verified on Fedora 45 (builds). nonfree RPM Fusion is intentionally not enabled.
-RUN dnf -y install \
-      "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm" \
-    && dnf -y install --enable-repo=fedora-cisco-openh264 \
+# Only what Fedora may ship. The patent-encumbered rest (H.264/H.265 software codecs from RPM Fusion) is the opt-in
+# "Extra Codecs" app in Oculus Software (flatpak-remote/extra-codecs); nothing from RPM Fusion is in the image.
+RUN dnf -y install --enable-repo=fedora-cisco-openh264 \
       gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free \
-      gstreamer1-plugins-bad-freeworld gstreamer1-plugins-ugly gstreamer1-libav \
+      gstreamer1-plugins-ugly-free gstreamer1-plugin-libav \
       openh264 gstreamer1-plugin-openh264 mozilla-openh264 \
     && dnf clean all
 

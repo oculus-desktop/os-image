@@ -1,0 +1,6 @@
+# Flatpak runtime extensions installed from the oculus remote on every machine (one extension ID per line).
+# oculus-flatpak-extensions installs each once; one the user later removes is not installed again.
+# Hardware extensions (NVIDIA GL and VA-API, Intel VA-API) are chosen from the GPUs found and are not listed here.
+org.fedoraproject.Platform.GL.default
+# Cisco's H.264 codec (extra data: downloaded from Fedora's codec server on the user's machine, not part of the image)
+org.fedoraproject.Platform.Codecs.openh264

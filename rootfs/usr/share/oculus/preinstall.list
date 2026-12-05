@@ -4,10 +4,16 @@
 io.elementary.calculator
 io.elementary.calendar
 io.elementary.camera
+io.elementary.capnet-assist
+io.elementary.code
 io.elementary.mail
+io.elementary.maps
 io.elementary.music
 io.elementary.photos
 io.elementary.screenshot
 io.elementary.tasks
 io.elementary.videos
 org.gnome.Epiphany
+org.gnome.FileRoller
+org.gnome.Papers
+org.gnome.font-viewer

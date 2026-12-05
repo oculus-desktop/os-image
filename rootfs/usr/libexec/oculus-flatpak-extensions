@@ -1,0 +1,119 @@
+#!/bin/bash
+# Install the Flatpak runtime extensions Oculus apps need, from the oculus remote, without the user running anything.
+#
+# Two parts:
+#  1. Always-needed extensions listed in /usr/share/oculus/extensions.list (the default Mesa GL driver, the OpenH264
+#     codec). One marker per extension in /var/lib/oculus/preinstall records that it was handled, so removing one sticks.
+#     The OpenH264 extension is extra data: Flatpak downloads Cisco's binary from Fedora's codec server on this machine,
+#     so it is never part of the image seed.
+#  2. Hardware extensions chosen from the GPUs actually present: the NVIDIA GL + VA-API extensions (the GL one must match
+#     the loaded driver version exactly, org.fedoraproject.Platform.GL.nvidia-<version with dashes>), and the Intel VA-API
+#     driver. The image seed is built in a container with no GPU, and Flatpak only installs these when it runs an update,
+#     so this does it explicitly. A signature of the hardware (and the NVIDIA driver version) is stored in
+#     /var/lib/oculus/preinstall/gpu-extensions.sig; the work is repeated only when it changes: a new GPU, a graphics mode
+#     switch (oculus-gpu-mode), or an image update that bumps the NVIDIA driver (existing installs get the new extension
+#     the next time this runs, a daily timer included).
+#
+# Exits non-zero when an install failed (for example no network yet) so systemd retries the unit. An undeterminable NVIDIA
+# driver version is not a failure: the signature is left unwritten and the next run tries again.
+set -u
+list=${OCULUS_EXTENSIONS_LIST:-/usr/share/oculus/extensions.list}
+state=${OCULUS_PREINSTALL_STATE:-/var/lib/oculus/preinstall}
+remote=${OCULUS_REMOTE:-oculus}
+pci=${OCULUS_PCI_DEVICES:-/sys/bus/pci/devices}
+nvidia_proc=${OCULUS_NVIDIA_PROC:-/proc/driver/nvidia/version}
+
+mkdir -p "$state"
+status=0
+
+# OCI remotes authenticate through a session bus, which a boot-time service doesn't have: give flatpak a private one
+fp() { dbus-run-session -- flatpak "$@"; }
+
+# Hardware first, so a machine with nothing to do and no network does not fail on the remote listing
+gpu_vendors() {
+    local d class vendor
+    for d in "$pci"/*; do
+        [ -r "$d/class" ] && [ -r "$d/vendor" ] || continue
+        class=$(<"$d/class"); vendor=$(<"$d/vendor")
+        case "$class" in 0x03*) echo "$vendor" ;; esac    # display controllers only
+    done
+}
+
+nvidia_version() {
+    local v=""
+    # "NVRM version: NVIDIA UNIX x86_64 Kernel Module  620.70.10 ..." (proprietary module) or
+    # "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  620.70.10 ..." (open module): the first dotted number after "Kernel Module"
+    [ -r "$nvidia_proc" ] && v=$(sed -nE 's/.*Kernel Module//p' "$nvidia_proc" | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)*' | head -n1)
+    [ -z "$v" ] && v=$(modinfo -F version nvidia 2>/dev/null | head -n1)
+    case "$v" in [0-9]*.[0-9]*) echo "$v" ;; esac
+}
+
+vendors=$(gpu_vendors | sort -u)
+has_nvidia=0; has_intel=0; has_amd=0
+grep -qx 0x10de <<<"$vendors" && has_nvidia=1
+grep -qx 0x8086 <<<"$vendors" && has_intel=1
+grep -qx 0x1002 <<<"$vendors" && has_amd=1
+nv=""
+if [ "$has_nvidia" = 1 ]; then nv=$(nvidia_version); fi
+signature="nvidia=${nv:-none} nvidia-present=$has_nvidia intel=$has_intel amd=$has_amd"
+
+wanted_hw=()
+[ "$has_intel" = 1 ] && wanted_hw+=(org.fedoraproject.Platform.VAAPI.Intel)
+if [ "$has_nvidia" = 1 ] && [ -n "$nv" ]; then
+    wanted_hw+=("org.fedoraproject.Platform.GL.nvidia-${nv//./-}" org.fedoraproject.Platform.VAAPI.nvidia)
+fi
+
+explicit=()
+if [ -r "$list" ]; then
+    while read -r id _; do
+        case "$id" in ''|\#*) continue ;; esac
+        [ -e "$state/ext-$id" ] || explicit+=("$id")
+    done < "$list"
+fi
+
+stored=""; [ -r "$state/gpu-extensions.sig" ] && stored=$(<"$state/gpu-extensions.sig")
+hw_pending=0
+[ "$signature" != "$stored" ] && hw_pending=1
+
+# Nothing to do: do not touch the network
+if [ "${#explicit[@]}" = 0 ] && [ "$hw_pending" = 0 ]; then exit 0; fi
+
+# Which branch of each extension the remote publishes (the runtime's extensions are on the remote's Fedora branch)
+available=$(fp remote-ls --system --runtime "$remote" --columns=application,branch 2>/dev/null) || {
+    echo "oculus-flatpak-extensions: cannot list the $remote remote (network?)" >&2
+    exit 1
+}
+
+install_ext() {
+    local id=$1 branch
+    if flatpak info --system "$id" >/dev/null 2>&1; then return 0; fi
+    branch=$(awk -v id="$id" '$1 == id { print $2 }' <<<"$available" | sort -V | tail -n1)
+    if [ -z "$branch" ]; then
+        echo "oculus-flatpak-extensions: $id is not published on the $remote remote" >&2
+        return 1
+    fi
+    fp install --system --noninteractive -y "$remote" "$id//$branch" || {
+        echo "oculus-flatpak-extensions: could not install $id//$branch" >&2
+        return 1
+    }
+}
+
+for id in "${explicit[@]}"; do
+    if install_ext "$id"; then touch "$state/ext-$id"; else status=1; fi
+done
+
+if [ "$hw_pending" = 1 ]; then
+    hw_failed=0; hw_incomplete=0
+    for id in "${wanted_hw[@]}"; do
+        install_ext "$id" || hw_failed=1
+    done
+    if [ "$has_nvidia" = 1 ] && [ -z "$nv" ]; then
+        # NVIDIA GPU present but the driver version is unknown (module not built/loadable, e.g. Secure Boot without the
+        # key enrolled): not a failure, but do not record this signature so a later run completes the NVIDIA part
+        echo "oculus-flatpak-extensions: NVIDIA GPU found but no driver version yet, will retry later" >&2
+        hw_incomplete=1
+    fi
+    [ "$hw_failed" = 1 ] && status=1
+    [ "$hw_failed" = 0 ] && [ "$hw_incomplete" = 0 ] && printf '%s\n' "$signature" > "$state/gpu-extensions.sig"
+fi
+exit $status
