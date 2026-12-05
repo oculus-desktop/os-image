@@ -52,7 +52,7 @@ if [ "$rebuild" = 0 ]; then
 fi
 
 echo "rebuilding the Flatpak seed" >&2
-podman build --pull=always --target flatpak-seed-artifact --build-arg "FEDORA_TIER=$TIER" \
+podman build --pull=always --timestamp 1 --target flatpak-seed-artifact --build-arg "FEDORA_TIER=$TIER" \
     --label "org.oculus.seed.intent=$intent" -t "$repo:ci" "$root" >&2
 for t in "$channel" "$(date -u +%Y%m%d)-$channel"; do podman tag "$repo:ci" "$repo:$t"; done
 push_retry --digestfile "$root/seed-digest" "$repo:$channel" >&2

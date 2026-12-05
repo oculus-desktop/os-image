@@ -139,7 +139,9 @@ jobs:
         env:
           KEY_FILE: ${{ steps.key.outputs.file }}
         run: |
-          args=(--pull=always
+          # --timestamp clamps file times in every layer, so layer digests depend on content only (a checkout or a
+          # directory touched by COPY would otherwise change them); the device stores mtime 0 for everything anyway.
+          args=(--pull=always --timestamp 1 --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
                 --build-arg "KERNEL_VERSION=${{ steps.select.outputs.kernel_version }}"
                 --build-arg "NVIDIA_VERSION=${{ steps.select.outputs.nvidia_version }}"
                 --label "org.oculus.base.digest=${{ steps.select.outputs.base_digest }}")

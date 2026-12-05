@@ -287,8 +287,12 @@ RUN test "$(readlink /etc/firewalld/firewalld.conf)" = firewalld-workstation.con
 # ---------------------------------------------------------------------------
 # bootc keeps the initramfs next to the kernel in /usr/lib/modules; the base image's dracut config already
 # sets hostonly=no and the ostree/bootc modules. Fail the build if the theme did not make it in.
+# --reproducible + SOURCE_DATE_EPOCH make the initramfs byte-identical for identical inputs, so a build that did not
+# touch anything the initramfs contains does not re-ship it (it is ~350 MB). The build also runs with
+# `podman build --timestamp`, which clamps every layer's file times so layer digests depend on content only.
+ARG SOURCE_DATE_EPOCH=1
 RUN kver="$(cd /usr/lib/modules && echo *)" \
-    && dracut --force --kver "$kver" "/usr/lib/modules/$kver/initramfs.img" \
+    && dracut --reproducible --force --kver "$kver" "/usr/lib/modules/$kver/initramfs.img" \
     && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'usr/share/plymouth/themes/oculus/oculus.plymouth' \
     && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'Plymouth.ttf -> /usr/share/fonts/rsms-inter-fonts/Inter-Regular.ttf' \
     && grep -q '^Theme=oculus' /etc/plymouth/plymouthd.conf
