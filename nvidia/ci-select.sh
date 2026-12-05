@@ -37,12 +37,12 @@ if [ -n "${MODULE_KEY_FILE:-}" ] && [ -s "$MODULE_KEY_FILE" ]; then
 fi
 
 # The compiled modules depend only on kernel, driver, signing key and the build scripts, so a successful build is
-# cached in the registry (small image, just /out) and reused until any of those change or the ISO week rolls over
-# (the week bounds how stale a cached build can get, e.g. after toolchain updates in the base image).
+# cached in the registry (small image, just /out) and reused until any of those change. There is deliberately no
+# time component: an unchanged key must give the identical RPM, so tier 1 and the image layer holding the modules
+# stay byte-identical and are not re-published or re-downloaded.
 if [ -n "$unsigned" ]; then mode_key=unsigned
 else mode_key="$(sha256sum "$here/oculus-module-signing.der" | cut -c1-8)"; fi
 scripts_key="$(cat "$here/build-modules.sh" "$here/lib.sh" "$here/pin-kernel.sh" | sha256sum | cut -c1-8)"
-week="$(date -u +%G%V)"
 cache_repo="$image-nvidia"
 can_push=""
 [ "${EVENT_NAME:-}" != pull_request ] && podman login --get-login ghcr.io >/dev/null 2>&1 && can_push=1
@@ -51,7 +51,7 @@ chosen=""
 modules=""
 for k in $candidates; do
     echo "::group::NVIDIA $nvidia against kernel $k" >&2
-    ref="$cache_repo:$(printf '%s_%s_%s_%s_%s' "$k" "$nvidia" "$mode_key" "$scripts_key" "$week" | tr -c 'A-Za-z0-9_.-' '_')"
+    ref="$cache_repo:$(printf '%s_%s_%s_%s' "$k" "$nvidia" "$mode_key" "$scripts_key" | tr -c 'A-Za-z0-9_.-' '_')"
     if podman pull -q "$ref" >/dev/null 2>&1; then
         echo "cached NVIDIA modules for kernel $k: $ref" >&2
         chosen="$k"; modules="$ref"; echo "::endgroup::" >&2; break
