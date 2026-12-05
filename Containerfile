@@ -49,13 +49,16 @@ COPY --from=nvidia-build /out /out
 FROM ${NVIDIA_MODULES} AS nvidia-out
 
 # What the Oculus RPMs pull in from Fedora: install them in a throwaway stage and record the packages that were not
-# already there. Tier 1 installs that list, so the final image's `dnf install oculus-*` only has Oculus RPMs left to
+# already there. The Fedora packages tier 1 lists explicitly are installed here too, so dnf makes the same dependency
+# choices as in tier 1 (e.g. tuned-ppd, not power-profiles-daemon, for ppd-service). Tier 1 installs that list, so the final image's `dnf install oculus-*` only has Oculus RPMs left to
 # fetch. Only the package NAMES leave this stage, so Oculus RPM changes do not invalidate tier 1.
 FROM base AS closure-probe
 RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
     printf '[oculus-pantheon]\nname=Oculus Pantheon (build-time)\nbaseurl=file:///localrepo\nenabled=1\ngpgcheck=0\n' > /etc/yum.repos.d/oculus-pantheon.repo \
     && rpm -qa --qf '%{NAME}\n' | sort -u > /before.txt \
     && dnf -y install \
+      tuned-ppd plymouth plymouth-plugin-two-step plymouth-scripts gnome-session gnome-settings-daemon \
+      xdg-user-dirs xdg-user-dirs-gtk nm-connection-editor \
       oculus-gala oculus-wingpanel oculus-dock oculus-greeter oculus-session-settings \
       oculus-settings-daemon oculus-settings oculus-applications-menu oculus-files oculus-terminal \
       oculus-stylesheet oculus-icons oculus-sound-theme oculus-wallpapers oculus-default-settings \
