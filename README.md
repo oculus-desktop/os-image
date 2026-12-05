@@ -68,6 +68,7 @@ add its `glibc-langpack-<lang>` there, or install `glibc-all-langpacks` to offer
 | Date & Time | `systemd-timedated` + `chronyd` | `chrony` |
 | Language & Region | `systemd-localed`, AccountsService | `accountsservice`, `glibc-langpack-*` |
 | Power | `upower`, `tuned-ppd`, gala `BrightnessManager` | `upower`, `tuned-ppd` |
+| Virtual machines | QEMU, UEFI firmware, virtiofsd, `vhost_vsock` module | `qemu-system-x86-core`, `edk2-ovmf`, `virtiofsd`; `modules-load.d/vhost-vsock.conf` |
 
 ## greetd integration notes (Fedora 45)
 

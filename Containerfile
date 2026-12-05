@@ -156,6 +156,10 @@ RUN dnf -y install \
       rsms-inter-fonts tumbler jq libnotify flatpak dbus-daemon fwupd greetd greetd-selinux kmscon malcontent malcontent-pam pam_oo7 oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman toolbox \
     && dnf clean all
 
+# Virtual machines: QEMU with UEFI firmware (edk2-ovmf) and virtiofsd for shared folders. bubblewrap comes with flatpak.
+# rootfs/etc/modules-load.d/vhost-vsock.conf loads the vsock module guests talk to the host over.
+RUN dnf -y install qemu-system-x86-core edk2-ovmf virtiofsd && dnf clean all
+
 # ---------------------------------------------------------------------------
 # 3b. NVIDIA graphics: signed open kernel modules (built in the nvidia-build stage) plus NVIDIA's userspace
 #     stack from NVIDIA's official repo. The repo is only used at build time. On machines without an NVIDIA
