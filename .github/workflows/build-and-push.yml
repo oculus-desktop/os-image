@@ -153,6 +153,19 @@ jobs:
       - name: bootc container lint
         run: podman run --rm "$IMAGE:ci" bootc container lint
 
+      # Dry runs push the final image under :dev only (never :latest or the stream tag users follow), so two dry runs
+      # can be compared with tools/layer-diff.py to measure how much of an update a change really re-ships.
+      - name: Push dev image and compare layers (dry run)
+        if: steps.ctx.outputs.publish != 'true' && steps.ctx.outputs.can_push == '1'
+        continue-on-error: true
+        run: |
+          . ci/lib.sh
+          prev="$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://$IMAGE:dev" 2>/dev/null || true)"
+          podman tag "$IMAGE:ci" "$IMAGE:dev"
+          push_retry --digestfile dev-digest "$IMAGE:dev"
+          if [ -n "$prev" ]; then python3 -I tools/layer-diff.py ghcr.io/oculus-desktop/os-image "$prev" "$(cat dev-digest)"
+          else echo "no previous :dev image to compare with"; fi
+
       - name: Install cosign
         if: steps.ctx.outputs.publish == 'true'
         uses: sigstore/cosign-installer@v3
