@@ -10,6 +10,12 @@ ARG NVIDIA_VERSION=
 # NVIDIA_MODULES: where the compiled NVIDIA kmod RPM comes from. The default builds it here (stage nvidia-build);
 # CI passes a registry image holding a previous build for the same kernel/driver/signing key (nvidia/ci-select.sh).
 ARG NVIDIA_MODULES=nvidia-build
+# FEDORA_TIER: where tier 1 (Fedora, RPM Fusion, NVIDIA userspace and modules) comes from. The default builds it here
+# (stage fedora-tier); CI passes a published image so unchanged Fedora layers are reused (ci/ensure-tier.sh).
+ARG FEDORA_TIER=fedora-tier
+# FLATPAK_SEED: where the baked-in default apps come from. The default builds them here (stage flatpak-seed-artifact);
+# CI passes a published seed image (ci/ensure-seed.sh).
+ARG FLATPAK_SEED=flatpak-seed-artifact
 FROM ${PANTHEON_REPO_IMAGE} AS pantheon-repo
 
 # ---------------------------------------------------------------------------
@@ -42,15 +48,45 @@ COPY --from=nvidia-build /out /out
 
 FROM ${NVIDIA_MODULES} AS nvidia-out
 
-FROM base
+# What the Oculus RPMs pull in from Fedora: install them in a throwaway stage and record the packages that were not
+# already there. The Fedora packages tier 1 lists explicitly are installed here too, so dnf makes the same dependency
+# choices as in tier 1 (e.g. tuned-ppd, not power-profiles-daemon, for ppd-service). Tier 1 installs that list, so the final image's `dnf install oculus-*` only has Oculus RPMs left to
+# fetch. Only the package NAMES leave this stage, so Oculus RPM changes do not invalidate tier 1.
+FROM base AS closure-probe
+RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
+    printf '[oculus-pantheon]\nname=Oculus Pantheon (build-time)\nbaseurl=file:///localrepo\nenabled=1\ngpgcheck=0\n' > /etc/yum.repos.d/oculus-pantheon.repo \
+    && rpm -qa --qf '%{NAME}\n' | sort -u > /before.txt \
+    && dnf -y install \
+      tuned-ppd plymouth plymouth-plugin-two-step plymouth-scripts gnome-session gnome-settings-daemon \
+      xdg-user-dirs xdg-user-dirs-gtk nm-connection-editor \
+      oculus-gala oculus-wingpanel oculus-dock oculus-greeter oculus-session-settings \
+      oculus-settings-daemon oculus-settings oculus-applications-menu oculus-files oculus-terminal \
+      oculus-stylesheet oculus-icons oculus-sound-theme oculus-wallpapers oculus-default-settings \
+      oculus-pantheon-agent-polkit oculus-portals oculus-notifications oculus-quick-settings \
+      oculus-onboarding oculus-initial-setup oculus-pantheon-wayland oculus-granite oculus-panel-bluetooth \
+      oculus-panel-datetime oculus-panel-keyboard oculus-panel-network oculus-panel-nightlight \
+      oculus-panel-notifications oculus-panel-power oculus-panel-sni oculus-panel-sound \
+      oculus-settings-desktop oculus-settings-display oculus-settings-network oculus-settings-sound \
+      oculus-settings-system oculus-settings-useraccounts oculus-settings-power oculus-settings-keyboard \
+      oculus-settings-applications oculus-settings-bluetooth oculus-settings-mouse-touchpad \
+      oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
+      oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
+      oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers \
+      oculus-settings-sharing oculus-settings-wacom oculus-monitor oculus-contractor \
+      oculus-shortcut-overlay oculus-release oculus-backgrounds oculus-plymouth-theme \
+    ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; [ $rc -eq 0 ] || exit $rc \
+    && rpm -qa --qf '%{NAME}\n' | sort -u > /after.txt \
+    && comm -13 /before.txt /after.txt | grep -vE '^(oculus-|gpg-pubkey)' > /closure.txt \
+    && test -s /closure.txt
 
-ARG KERNEL_VERSION
-ARG NVIDIA_VERSION
-LABEL org.opencontainers.image.title="Oculus Desktop" \
-      org.opencontainers.image.source="https://github.com/oculus-desktop/os-image" \
-      org.oculus.kernel.version="${KERNEL_VERSION}" \
-      org.oculus.nvidia.version="${NVIDIA_VERSION}" \
-      containers.bootc="1"
+# ---------------------------------------------------------------------------
+# TIER 1 (fedora-tier): everything that comes from Fedora, RPM Fusion or NVIDIA, and nothing Oculus-built except
+# the signed NVIDIA modules. Published as ghcr.io/oculus-desktop/os-image-base by CI and only rebuilt when its
+# inputs change (ci/ensure-tier.sh), so an Oculus-only change reuses these layers byte for byte. Keep Oculus RPMs,
+# overlays and config OUT of this tier.
+# ---------------------------------------------------------------------------
+FROM base AS fedora-tier
+LABEL org.opencontainers.image.source="https://github.com/oculus-desktop/os-image"
 
 # ---------------------------------------------------------------------------
 # 1. Codecs: RPM Fusion + Cisco OpenH264 + GStreamer (for Epiphany playback)
@@ -64,39 +100,13 @@ RUN dnf -y install \
       openh264 gstreamer1-plugin-openh264 mozilla-openh264 \
     && dnf clean all
 
-# ---------------------------------------------------------------------------
-# 2. Pantheon desktop (built from oculus-desktop/oculus-* forks, see oculus-desktop/packages)
-# ---------------------------------------------------------------------------
-# Fedora does not ship Pantheon. The RPMs are built in oculus-desktop/packages and published
-# to GHCR as an OCI image holding a dnf repo; it is bind-mounted here, so no repo file stays in
-# the final image. Local test: --build-arg PANTHEON_REPO_IMAGE=localhost/pantheon-repo
-RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
-    printf '[oculus-pantheon]\nname=Oculus Pantheon (build-time)\nbaseurl=file:///localrepo\nenabled=1\ngpgcheck=0\n' > /etc/yum.repos.d/oculus-pantheon.repo \
-    && dnf -y install tuned-ppd \
-      oculus-gala oculus-wingpanel oculus-dock oculus-greeter oculus-session-settings \
-      oculus-settings-daemon oculus-settings oculus-applications-menu oculus-files oculus-terminal \
-      oculus-stylesheet oculus-icons oculus-sound-theme oculus-wallpapers oculus-default-settings \
-      oculus-pantheon-agent-polkit oculus-portals oculus-notifications oculus-quick-settings \
-      oculus-onboarding oculus-initial-setup oculus-pantheon-wayland oculus-granite \
-      oculus-panel-bluetooth oculus-panel-datetime oculus-panel-keyboard oculus-panel-network \
-      oculus-panel-nightlight oculus-panel-notifications oculus-panel-power oculus-panel-sni oculus-panel-sound \
-      oculus-settings-desktop oculus-settings-display oculus-settings-network oculus-settings-sound \
-      oculus-settings-system oculus-settings-useraccounts oculus-settings-power oculus-settings-keyboard \
-      oculus-settings-applications oculus-settings-bluetooth oculus-settings-mouse-touchpad \
-      oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
-      oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits \
-      oculus-sideload oculus-settings-notifications oculus-settings-onlineaccounts \
-      oculus-settings-printers oculus-settings-sharing oculus-settings-wacom oculus-monitor oculus-contractor oculus-shortcut-overlay \
-      oculus-release oculus-backgrounds oculus-plymouth-theme plymouth plymouth-plugin-two-step plymouth-scripts \
-      gnome-session gnome-settings-daemon \
+# Dependencies of the Oculus RPMs (resolved by closure-probe) plus the Fedora packages the desktop needs directly.
+RUN --mount=type=bind,from=closure-probe,source=/closure.txt,target=/closure.txt \
+    dnf -y install \
+      tuned-ppd plymouth plymouth-plugin-two-step plymouth-scripts gnome-session gnome-settings-daemon \
       xdg-user-dirs xdg-user-dirs-gtk nm-connection-editor \
-    ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
-
-# Oculus is a Pantheon-only desktop: no GNOME session entries and no gnome-shell/gdm (oculus-session-settings
-# no longer requires gnome-session-wayland-session). Keep the guard so a future dependency cannot bring one back.
-RUN ! ls /usr/share/wayland-sessions/ /usr/share/xsessions/ 2>/dev/null | grep -q '^gnome' \
-    && test -e /usr/share/wayland-sessions/pantheon-wayland.desktop \
-    && test -z "$(rpm -qa gnome-shell gdm gnome-tour)"
+      $(cat /closure.txt) \
+    && dnf clean all
 
 # ---------------------------------------------------------------------------
 # 3. System tools
@@ -160,6 +170,79 @@ RUN --mount=type=bind,source=nvidia,target=/nvidia \
 RUN dnf -y install switcheroo-control mokutil && dnf clean all
 
 # ---------------------------------------------------------------------------
+# Flatpak seed (sibling of the Oculus layers): the default apps baked into /usr/lib/oculus/flatpak-seed. Built from
+# tier 1 plus three small files, so it never depends on the Oculus RPMs and CI publishes it on its own
+# (ci/ensure-seed.sh, ghcr.io/oculus-desktop/os-image-flatpak-seed). Locally this stage just builds in place.
+# ---------------------------------------------------------------------------
+FROM ${FEDORA_TIER} AS flatpak-seed-build
+COPY rootfs/etc/flatpak/remotes.d/oculus.flatpakrepo /etc/flatpak/remotes.d/oculus.flatpakrepo
+COPY rootfs/etc/flatpak/installations.d/oculus-seed.conf /etc/flatpak/installations.d/oculus-seed.conf
+COPY rootfs/usr/share/oculus/preinstall.list /usr/share/oculus/preinstall.list
+# Prebake the default apps (preinstall.list) into the image: install them at build time into a seed installation under
+# /usr (/etc/flatpak/installations.d/oculus-seed.conf). oculus-flatpak-seed copies it into /var/lib/flatpak on first
+# boot, offline, keeping the oculus remote, so the apps are normal system Flatpaks that Flatpak/Software can update.
+# OCI remotes authenticate through a session bus, hence dbus-run-session. Needs network and public ghcr.io packages.
+RUN flatpak remote-add --installation=oculus-seed --if-not-exists oculus /etc/flatpak/remotes.d/oculus.flatpakrepo \
+    && ids="$(grep -vE '^\s*(#|$)' /usr/share/oculus/preinstall.list | awk '{print $1}')" \
+    && dbus-run-session -- flatpak install --installation=oculus-seed --noninteractive -y oculus $ids \
+    && for id in $ids; do flatpak info --installation=oculus-seed "$id" >/dev/null \
+         || { echo "default app $id missing from the Flatpak seed" >&2; exit 1; }; done \
+    && rm -rf /var/tmp/flatpak-cache-* /var/cache/flatpak
+
+FROM scratch AS flatpak-seed-artifact
+LABEL org.opencontainers.image.source="https://github.com/oculus-desktop/os-image"
+COPY --from=flatpak-seed-build /usr/lib/oculus/flatpak-seed /usr/lib/oculus/flatpak-seed
+
+FROM ${FLATPAK_SEED} AS seed-out
+
+# ---------------------------------------------------------------------------
+# TIER 2 (final image): the Oculus layers on top of tier 1. CI passes the published tier 1 as FEDORA_TIER; building
+# without it builds tier 1 here first.
+# ---------------------------------------------------------------------------
+FROM ${FEDORA_TIER}
+
+ARG KERNEL_VERSION
+ARG NVIDIA_VERSION
+LABEL org.opencontainers.image.title="Oculus Desktop" \
+      org.opencontainers.image.source="https://github.com/oculus-desktop/os-image" \
+      org.oculus.kernel.version="${KERNEL_VERSION}" \
+      org.oculus.nvidia.version="${NVIDIA_VERSION}" \
+      containers.bootc="1"
+
+# ---------------------------------------------------------------------------
+# 2. Pantheon desktop (built from oculus-desktop/oculus-* forks, see oculus-desktop/packages)
+# ---------------------------------------------------------------------------
+# Fedora does not ship Pantheon. The RPMs are built in oculus-desktop/packages and published
+# to GHCR as an OCI image holding a dnf repo; it is bind-mounted here, so no repo file stays in
+# the final image. Local test: --build-arg PANTHEON_REPO_IMAGE=localhost/pantheon-repo
+# Their Fedora dependencies are already in tier 1, so this only installs Oculus RPMs.
+RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
+    printf '[oculus-pantheon]\nname=Oculus Pantheon (build-time)\nbaseurl=file:///localrepo\nenabled=1\ngpgcheck=0\n' > /etc/yum.repos.d/oculus-pantheon.repo \
+    && dnf -y install \
+      oculus-gala oculus-wingpanel oculus-dock oculus-greeter oculus-session-settings \
+      oculus-settings-daemon oculus-settings oculus-applications-menu oculus-files oculus-terminal \
+      oculus-stylesheet oculus-icons oculus-sound-theme oculus-wallpapers oculus-default-settings \
+      oculus-pantheon-agent-polkit oculus-portals oculus-notifications oculus-quick-settings \
+      oculus-onboarding oculus-initial-setup oculus-pantheon-wayland oculus-granite oculus-panel-bluetooth \
+      oculus-panel-datetime oculus-panel-keyboard oculus-panel-network oculus-panel-nightlight \
+      oculus-panel-notifications oculus-panel-power oculus-panel-sni oculus-panel-sound \
+      oculus-settings-desktop oculus-settings-display oculus-settings-network oculus-settings-sound \
+      oculus-settings-system oculus-settings-useraccounts oculus-settings-power oculus-settings-keyboard \
+      oculus-settings-applications oculus-settings-bluetooth oculus-settings-mouse-touchpad \
+      oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
+      oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
+      oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers \
+      oculus-settings-sharing oculus-settings-wacom oculus-monitor oculus-contractor \
+      oculus-shortcut-overlay oculus-release oculus-backgrounds oculus-plymouth-theme \
+    ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
+
+# Oculus is a Pantheon-only desktop: no GNOME session entries and no gnome-shell/gdm (oculus-session-settings
+# no longer requires gnome-session-wayland-session). Keep the guard so a future dependency cannot bring one back.
+RUN ! ls /usr/share/wayland-sessions/ /usr/share/xsessions/ 2>/dev/null | grep -q '^gnome' \
+    && test -e /usr/share/wayland-sessions/pantheon-wayland.desktop \
+    && test -z "$(rpm -qa gnome-shell gdm gnome-tour)"
+
+# ---------------------------------------------------------------------------
 # 4. System overlays (systemd presets, modules-load, dconf defaults, the Oculus Flatpak remote)
 # ---------------------------------------------------------------------------
 # malcontent web filtering needs `malcontent` in nsswitch hosts (authselect custom profile, see docs/system-integration.md in malcontent).
@@ -185,17 +268,10 @@ RUN mkdir -p /usr/share/oculus/filters \
          cat /usr/share/metainfo/*.xml /usr/share/appdata/*.xml 2>/dev/null | grep -o '<id[^>]*>[^<]*</id>' \
            | sed -E 's#</?id[^>]*>##g; s#\.desktop$##' | sort -u | sed 's/^/deny /'; } \
        > /usr/share/oculus/filters/in-image-apps.filter
+# The default apps come from the flatpak-seed stage above (oculus-flatpak-seed copies them to /var/lib/flatpak on first boot).
+COPY --from=seed-out /usr/lib/oculus/flatpak-seed /usr/lib/oculus/flatpak-seed
 
-# Prebake the default apps (preinstall.list) into the image: install them at build time into a seed installation under
-# /usr (/etc/flatpak/installations.d/oculus-seed.conf). oculus-flatpak-seed copies it into /var/lib/flatpak on first
-# boot, offline, keeping the oculus remote, so the apps are normal system Flatpaks that Flatpak/Software can update.
-# OCI remotes authenticate through a session bus, hence dbus-run-session. Needs network and public ghcr.io packages.
-RUN flatpak remote-add --installation=oculus-seed --if-not-exists oculus /etc/flatpak/remotes.d/oculus.flatpakrepo \
-    && ids="$(grep -vE '^\s*(#|$)' /usr/share/oculus/preinstall.list | awk '{print $1}')" \
-    && dbus-run-session -- flatpak install --installation=oculus-seed --noninteractive -y oculus $ids \
-    && for id in $ids; do flatpak info --installation=oculus-seed "$id" >/dev/null \
-         || { echo "default app $id missing from the Flatpak seed" >&2; exit 1; }; done \
-    && rm -rf /var/tmp/flatpak-cache-* /var/cache/flatpak
+
 
 # Firewall: Fedora Workstation's own firewalld setup (zone FedoraWorkstation: dhcpv6-client, ssh, samba-client and
 # every port >= 1025, so the user's own apps work and unsolicited traffic to system ports is rejected).
@@ -211,8 +287,12 @@ RUN test "$(readlink /etc/firewalld/firewalld.conf)" = firewalld-workstation.con
 # ---------------------------------------------------------------------------
 # bootc keeps the initramfs next to the kernel in /usr/lib/modules; the base image's dracut config already
 # sets hostonly=no and the ostree/bootc modules. Fail the build if the theme did not make it in.
+# --reproducible + SOURCE_DATE_EPOCH make the initramfs byte-identical for identical inputs, so a build that did not
+# touch anything the initramfs contains does not re-ship it (it is ~350 MB). The build also runs with
+# `podman build --timestamp`, which clamps every layer's file times so layer digests depend on content only.
+ARG SOURCE_DATE_EPOCH=1
 RUN kver="$(cd /usr/lib/modules && echo *)" \
-    && dracut --force --kver "$kver" "/usr/lib/modules/$kver/initramfs.img" \
+    && dracut --reproducible --force --kver "$kver" "/usr/lib/modules/$kver/initramfs.img" \
     && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'usr/share/plymouth/themes/oculus/oculus.plymouth' \
     && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'Plymouth.ttf -> /usr/share/fonts/rsms-inter-fonts/Inter-Regular.ttf' \
     && grep -q '^Theme=oculus' /etc/plymouth/plymouthd.conf

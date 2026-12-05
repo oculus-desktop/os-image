@@ -11,10 +11,20 @@ on:
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the image (latest tags, signing, installer dispatch). Off = dry run: tier-1 and seed images are pushed under a dev tag only."
+        type: boolean
+        default: true
+      force_rebuild:
+        description: "Rebuild tier 1 and the Flatpak seed even if their fingerprints are unchanged"
+        type: boolean
+        default: false
 
-# Builds publish the same tags: never run two at once
+# Builds publish the same tags: never run two at once. Dry runs (publish=false) only push dev-channel images, so
+# they get their own group and neither wait for nor displace the publishing builds.
 concurrency:
-  group: build-and-push
+  group: build-and-push${{ (github.event_name == 'workflow_dispatch' && !inputs.publish) && '-dry-run' || '' }}
   cancel-in-progress: false
 
 env:
@@ -30,6 +40,18 @@ jobs:
       id-token: write # keyless cosign via GitHub OIDC
     steps:
       - uses: actions/checkout@v4
+
+      # publish: this run publishes the final image. can_push: this run may push the cache/tier images (every
+      # non-PR run; dry runs push them under the dev channel so they never touch what users or CI consume).
+      - name: Run context
+        id: ctx
+        run: |
+          publish=true; can_push=1
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then publish=false; can_push=""; fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "${{ inputs.publish }}" = false ]; then publish=false; fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "can_push=$can_push" >> "$GITHUB_OUTPUT"
+          echo "channel=$([ "$publish" = true ] && echo latest || echo dev)" >> "$GITHUB_OUTPUT"
 
       # Fail fast, before the long image build: the default apps preinstalled in the image (baked in as a Flatpak
       # seed) must be exactly the `default: true` apps of the Oculus remote (oculus-desktop/flatpak-remote).
@@ -68,7 +90,7 @@ jobs:
         run: nvidia/ci-select.sh "$IMAGE" .
 
       - name: Report held-back kernel
-        if: steps.select.outputs.held_back == 'true' && github.event_name != 'pull_request'
+        if: steps.select.outputs.held_back == 'true' && steps.ctx.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -79,7 +101,7 @@ jobs:
           else gh issue create --label kernel-holdback --title "$title" --body "$body"; fi
 
       - name: Close held-back kernel issue
-        if: steps.select.outputs.held_back == 'false' && github.event_name != 'pull_request'
+        if: steps.select.outputs.held_back == 'false' && steps.ctx.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -87,15 +109,48 @@ jobs:
             gh issue close "$n" --comment "The newest kernel works with NVIDIA ${{ steps.select.outputs.nvidia_version }} again."
           done
 
+      # Tier 1 (Fedora, RPM Fusion, NVIDIA userspace and modules) and the Flatpak seed are published images that are only
+      # rebuilt when their fingerprints change, so an Oculus-only change builds just the Oculus layers on top.
+      - name: Tier 1 (Fedora and NVIDIA layers)
+        id: tier
+        env:
+          IMAGE: ${{ env.IMAGE }}
+          CHANNEL: ${{ steps.ctx.outputs.channel }}
+          CAN_PUSH: ${{ steps.ctx.outputs.can_push }}
+          KERNEL_VERSION: ${{ steps.select.outputs.kernel_version }}
+          NVIDIA_VERSION: ${{ steps.select.outputs.nvidia_version }}
+          NVIDIA_MODULES: ${{ steps.select.outputs.nvidia_modules }}
+          BASE_DIGEST: ${{ steps.select.outputs.base_digest }}
+          KEY_FILE: ${{ steps.key.outputs.file }}
+          FORCE: ${{ inputs.force_rebuild && '1' || '' }}
+        run: |
+          export AUTHFILE="$RUNNER_TEMP/ghcr-auth.json"
+          podman login --authfile "$AUTHFILE" ghcr.io -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}" >/dev/null
+          ci/ensure-tier.sh
+
+      - name: Flatpak seed
+        id: seed
+        env:
+          IMAGE: ${{ env.IMAGE }}
+          CHANNEL: ${{ steps.ctx.outputs.channel }}
+          CAN_PUSH: ${{ steps.ctx.outputs.can_push }}
+          TIER: ${{ steps.tier.outputs.tier }}
+          FORCE: ${{ inputs.force_rebuild && '1' || '' }}
+        run: ci/ensure-seed.sh
+
       - name: Build image
         env:
           KEY_FILE: ${{ steps.key.outputs.file }}
         run: |
-          args=(--pull=always
+          # --timestamp clamps file times in every layer, so layer digests depend on content only (a checkout or a
+          # directory touched by COPY would otherwise change them); the device stores mtime 0 for everything anyway.
+          args=(--pull=always --timestamp 1 --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
                 --build-arg "KERNEL_VERSION=${{ steps.select.outputs.kernel_version }}"
                 --build-arg "NVIDIA_VERSION=${{ steps.select.outputs.nvidia_version }}"
                 --label "org.oculus.base.digest=${{ steps.select.outputs.base_digest }}")
           [ -z "${{ steps.select.outputs.nvidia_modules }}" ] || args+=(--build-arg "NVIDIA_MODULES=${{ steps.select.outputs.nvidia_modules }}")
+          [ -z "${{ steps.tier.outputs.tier }}" ] || args+=(--build-arg "FEDORA_TIER=${{ steps.tier.outputs.tier }}")
+          [ -z "${{ steps.seed.outputs.seed }}" ] || args+=(--build-arg "FLATPAK_SEED=${{ steps.seed.outputs.seed }}")
           if [ -n "$KEY_FILE" ]; then args+=(--secret "id=module-signing-key,src=$KEY_FILE")
           else args+=(--build-arg ALLOW_UNSIGNED=1); fi
           podman build "${args[@]}" -t "$IMAGE:ci" .
@@ -103,12 +158,30 @@ jobs:
       - name: bootc container lint
         run: podman run --rm "$IMAGE:ci" bootc container lint
 
+      # Dry runs push the final image under :dev only (never :latest or the stream tag users follow), so two dry runs
+      # can be compared with tools/layer-diff.py to measure how much of an update a change really re-ships.
+      - name: Push dev image and compare layers (dry run)
+        if: steps.ctx.outputs.publish != 'true' && steps.ctx.outputs.can_push == '1'
+        continue-on-error: true
+        run: |
+          . ci/lib.sh
+          prev="$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://$IMAGE:dev" 2>/dev/null || true)"
+          podman tag "$IMAGE:ci" "$IMAGE:dev"
+          push_retry --digestfile dev-digest "$IMAGE:dev"
+          if [ -n "$prev" ]; then python3 -I tools/layer-diff.py ghcr.io/oculus-desktop/os-image "$prev" "$(cat dev-digest)"
+          else echo "no previous :dev image to compare with"; fi
+
       - name: Install cosign
-        if: github.event_name != 'pull_request'
+        if: steps.ctx.outputs.publish == 'true'
         uses: sigstore/cosign-installer@v3
 
+      - name: Remember the published image
+        if: steps.ctx.outputs.publish == 'true'
+        id: prev
+        run: echo "digest=$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://$IMAGE:latest" 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+
       - name: Tag and push
-        if: github.event_name != 'pull_request'
+        if: steps.ctx.outputs.publish == 'true'
         id: push
         run: |
           DATE_TAG="$(date -u +%Y%m%d)"
@@ -126,15 +199,20 @@ jobs:
           for t in $TAGS; do push_retry "$IMAGE:$t"; done
           echo "digest=$(cat digest)" >> "$GITHUB_OUTPUT"
 
+      - name: Layer changes vs the previous image
+        if: steps.ctx.outputs.publish == 'true' && steps.prev.outputs.digest != ''
+        continue-on-error: true
+        run: python3 -I tools/layer-diff.py ghcr.io/oculus-desktop/os-image "${{ steps.prev.outputs.digest }}" "${{ steps.push.outputs.digest }}"
+
       - name: Sign image (keyless)
-        if: github.event_name != 'pull_request'
+        if: steps.ctx.outputs.publish == 'true'
         run: |
           # cosign does not read podman's auth, so log in with its own credential store
           echo "${{ secrets.GITHUB_TOKEN }}" | cosign login ghcr.io -u "${{ github.actor }}" --password-stdin
           cosign sign --yes "$IMAGE@${{ steps.push.outputs.digest }}"
 
       - name: Create dispatch token
-        if: github.event_name != 'pull_request'
+        if: steps.ctx.outputs.publish == 'true'
         id: app
         uses: actions/create-github-app-token@v1
         with:
@@ -144,7 +222,7 @@ jobs:
           repositories: installer
 
       - name: Dispatch os-image-release to installer
-        if: github.event_name != 'pull_request'
+        if: steps.ctx.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |

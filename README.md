@@ -7,14 +7,15 @@ Instead of installing packages one at a time, the entire OS is defined here as a
 
 ## Layering
 
-| # | Layer | Contents |
-|---|---|---|
-| 0 | Base | `quay.io/fedora/fedora-bootc` (composefs root) |
-| 1 | Codecs | RPM Fusion, Cisco OpenH264, GStreamer plugins for Epiphany (a Flatpak) |
-| 2 | Desktop | Pantheon: `gala`, `wingpanel`, `switchboard`, `elementary-files`, ... |
-| 3 | System tools | `flatpak`, `kmscon`, `malcontent`, `oo7`, `stratisd`, `podman` |
-| 4 | Overlays | `rootfs/` copied over `/`: presets, `modules-load.d`, dconf, the Oculus Flatpak remote, the first-boot app installer |
-| 5 | Validation | `bootc container lint` |
+The image is built in tiers ordered by how often their inputs change, so an Oculus-only change ships only Oculus bytes (about 3% of the image, ~130 MB) and CI rebuilds only what changed. See [`ci/README.md`](ci/README.md).
+
+| Tier | Layer | Contents | Rebuilt when |
+|---|---|---|---|
+| 0 | Base | `quay.io/fedora/fedora-bootc` (composefs root) | Fedora publishes it |
+| 1 | `os-image-base` (published image) | pinned kernel, RPM Fusion/codecs, Pantheon and system-tool dependencies from Fedora, NVIDIA userspace and the signed kmod. Rechunked so layers hold whole packages | its fingerprint changes, or `dnf upgrade` finds Fedora updates (daily check) |
+| S | `os-image-flatpak-seed` (sibling of the Oculus layers) | the preinstalled Flatpak apps | the preinstall list or an app's OCI digest changes |
+| 2 | Oculus | `oculus-*` RPMs, `rootfs/` overlays (presets, `modules-load.d`, dconf, the Oculus Flatpak remote, the first-boot app installer), initramfs, the seed copy | every Oculus change |
+| 3 | Validation | `bootc container lint` | every build |
 
 ```text
 rootfs/etc/modules-load.d/ntsync.conf          load ntsync at boot
