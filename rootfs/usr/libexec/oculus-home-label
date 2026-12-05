@@ -1,0 +1,13 @@
+#!/bin/sh
+# Oculus Desktop: label a systemd-homed home right after it is activated (user@UID.service ExecStartPre).
+# systemd-homed creates the home file system without SELinux labels, so the enforcing system denies login(1) and
+# the session access to it ("change directory failed: Permission denied"). Homes created by the first-boot setup
+# are labeled by its helper; this repairs homes created before that fix. Never fails the login.
+uid="$1"
+selinuxenabled 2>/dev/null || exit 0
+home=$(getent passwd "$uid" | cut -d: -f6)
+[ -n "$home" ] && [ -d "$home" ] || exit 0
+case "$(stat -c %C "$home" 2>/dev/null)" in
+    *:unlabeled_t:*) restorecon -RF "$home" ;;
+esac
+exit 0

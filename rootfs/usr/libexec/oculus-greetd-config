@@ -15,10 +15,35 @@ has_regular_user() {
     ls /var/lib/systemd/home/*.identity >/dev/null 2>&1
 }
 
+# systemd-homed users have no /etc/passwd entry and a UID in 60001-60513, which AccountsService only lists once
+# /var/lib/AccountsService/users/<user> exists. The greeter builds its user list from AccountsService and, seeing
+# none, tries to start Initial Setup instead of showing the login. The setup helper creates the entry for new
+# users; this repairs systems created before that, and homed users added later with homectl.
+register_homed_users() {
+    changed=0
+    for identity in /var/lib/systemd/home/*.identity; do
+        [ -e "$identity" ] || continue
+        user=$(basename "$identity" .identity)
+        printf '%s' "$user" | grep -Eq '^[a-z][-a-z0-9_]{0,30}$' || continue
+        entry=/var/lib/AccountsService/users/$user
+        [ -e "$entry" ] && continue
+        mkdir -p -m 0700 /var/lib/AccountsService/users
+        printf '[User]\nSystemAccount=false\n' > "$entry"
+        chmod 0600 "$entry"
+        restorecon -F "$entry" 2>/dev/null || true
+        changed=1
+    done
+    # accounts-daemon only reads the directory when it starts
+    [ "$changed" = 1 ] && systemctl try-restart accounts-daemon.service 2>/dev/null
+    return 0
+}
+
 if [ ! -e "$STAMP" ] && has_regular_user; then
     mkdir -p /var/lib/oculus
     : > "$STAMP"
 fi
+
+register_homed_users
 
 if [ -e "$STAMP" ]; then
     install -m 0644 /etc/greetd/config.toml "$OUT"

@@ -1,6 +1,5 @@
 # Oculus Desktop service defaults
 enable greetd.service
-enable oculus-relabel.service
 enable systemd-homed.service
 enable stratisd.service
 enable podman.socket
