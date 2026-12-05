@@ -21,9 +21,10 @@ on:
         type: boolean
         default: false
 
-# Builds publish the same tags: never run two at once
+# Builds publish the same tags: never run two at once. Dry runs (publish=false) only push dev-channel images, so
+# they get their own group and neither wait for nor displace the publishing builds.
 concurrency:
-  group: build-and-push
+  group: build-and-push${{ (github.event_name == 'workflow_dispatch' && !inputs.publish) && '-dry-run' || '' }}
   cancel-in-progress: false
 
 env:
