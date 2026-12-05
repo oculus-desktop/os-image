@@ -165,7 +165,7 @@ RUN mkdir -p /etc/dconf/profile \
     && systemctl mask flatpak-add-fedora-repos.service
 
 # The only preinstalled Flatpak remote is Oculus Apps (/etc/flatpak/remotes.d/oculus.flatpakrepo). The browser and the
-# other default apps are installed from it on first boot (oculus-flatpak-preinstall). Fedora and Flathub definitions are
+# other default apps are baked into the image (see the Flatpak seed below) and stay updatable from it. Fedora and Flathub definitions are
 # in /usr/share/oculus/remotes/ and are only added when the user switches them on in Software.
 # Apps shipped in this image as RPMs must not show up again from those optional remotes, so list their IDs in a filter.
 RUN mkdir -p /usr/share/oculus/filters \
@@ -173,6 +173,17 @@ RUN mkdir -p /usr/share/oculus/filters \
          cat /usr/share/metainfo/*.xml /usr/share/appdata/*.xml 2>/dev/null | grep -o '<id[^>]*>[^<]*</id>' \
            | sed -E 's#</?id[^>]*>##g; s#\.desktop$##' | sort -u | sed 's/^/deny /'; } \
        > /usr/share/oculus/filters/in-image-apps.filter
+
+# Prebake the default apps (preinstall.list) into the image: install them at build time into a seed installation under
+# /usr (/etc/flatpak/installations.d/oculus-seed.conf). oculus-flatpak-seed copies it into /var/lib/flatpak on first
+# boot, offline, keeping the oculus remote, so the apps are normal system Flatpaks that Flatpak/Software can update.
+# OCI remotes authenticate through a session bus, hence dbus-run-session. Needs network and public ghcr.io packages.
+RUN flatpak remote-add --installation=oculus-seed --if-not-exists oculus /etc/flatpak/remotes.d/oculus.flatpakrepo \
+    && ids="$(grep -vE '^\s*(#|$)' /usr/share/oculus/preinstall.list | awk '{print $1}')" \
+    && dbus-run-session -- flatpak install --installation=oculus-seed --noninteractive -y oculus $ids \
+    && for id in $ids; do flatpak info --installation=oculus-seed "$id" >/dev/null \
+         || { echo "default app $id missing from the Flatpak seed" >&2; exit 1; }; done \
+    && rm -rf /var/tmp/flatpak-cache-* /var/cache/flatpak
 
 # Firewall: Fedora Workstation's own firewalld setup (zone FedoraWorkstation: dhcpv6-client, ssh, samba-client and
 # every port >= 1025, so the user's own apps work and unsolicited traffic to system ports is rejected).

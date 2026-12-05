@@ -1,0 +1,15 @@
+[Unit]
+Description=Seed the default Oculus apps from the image into the system Flatpak installation
+ConditionPathExists=/run/ostree-booted
+ConditionPathExists=/usr/lib/oculus/flatpak-seed/repo
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target multi-user.target display-manager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/oculus-flatpak-seed
+
+[Install]
+WantedBy=sysinit.target

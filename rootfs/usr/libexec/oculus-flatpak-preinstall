@@ -1,5 +1,6 @@
 #!/bin/bash
-# Install the default apps in /usr/share/oculus/preinstall.list from the oculus remote.
+# Install the default apps in /usr/share/oculus/preinstall.list that oculus-flatpak-seed did not provide from the image,
+# from the oculus remote (apps added to the list after this image was built, or a seed that could not be used).
 # A marker per app in /var/lib/oculus/preinstall records that it was handled, so removing an app sticks.
 # Exits non-zero when any install failed (for example no network yet) so systemd retries the unit.
 set -u

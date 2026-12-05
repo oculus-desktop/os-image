@@ -1,9 +1,9 @@
 [Unit]
-Description=Install the default Oculus apps from the Oculus remote
+Description=Install default Oculus apps missing from the image seed from the Oculus remote
 ConditionPathExists=/run/ostree-booted
 ConditionPathExists=/usr/share/oculus/preinstall.list
 Wants=network-online.target
-After=network-online.target
+After=network-online.target oculus-flatpak-seed.service
 StartLimitIntervalSec=0
 
 [Service]

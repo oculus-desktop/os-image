@@ -42,3 +42,21 @@ if "$script" 2>/dev/null; then fail "a failed install must exit non-zero"; fi
 "$script" 2>/dev/null || fail "retry should succeed"
 [ "$(cat "$work/calls")" = "app.four" ] || fail "the failed app is retried: $(cat "$work/calls")"
 echo "ok"
+
+# --- oculus-flatpak-seed ---
+seedscript="$here/../rootfs/usr/libexec/oculus-flatpak-seed"
+export OCULUS_FLATPAK_SEED="$work/seed" OCULUS_FLATPAK_DEST="$work/dest" OCULUS_PREINSTALL_STATE="$work/sstate"
+mkdir -p "$work/seed/repo" "$work/seed/app/app.one"; echo cfg > "$work/seed/repo/config"
+"$seedscript" || fail "seeding should succeed"
+[ -f "$work/dest/repo/config" ] && [ -d "$work/dest/app/app.one" ] || fail "seed content copied into the system installation"
+[ -e "$work/sstate/.seeded" ] || fail "seed marker written"
+ls -A "$work/dest" | grep -q '^\.seed\.' && fail "temp dir left behind"
+rm -rf "$work/dest/app"; "$seedscript"
+[ ! -e "$work/dest/app" ] || fail "an already-seeded system must not be re-seeded (removed apps stay removed)"
+# an existing installation (earlier network installs) is left alone
+rm -rf "$work/dest" "$work/sstate"; mkdir -p "$work/dest/repo"; echo mine > "$work/dest/repo/config"
+"$seedscript"; [ "$(cat "$work/dest/repo/config")" = mine ] || fail "existing installation overwritten"
+[ ! -d "$work/dest/app" ] || fail "existing installation was merged into"
+# no seed in the image: no-op
+rm -rf "$work/seed"; "$seedscript" || fail "missing seed is a no-op"
+echo "seed ok"

@@ -1,0 +1,26 @@
+#!/bin/bash
+# Seed the system Flatpak installation from the apps baked into the image (/usr/lib/oculus/flatpak-seed, installed at
+# build time from the oculus remote). Offline. The copy keeps the oculus remote, so afterwards the apps are ordinary
+# system Flatpaks that `flatpak update` and Software update. Only seeds a system installation that has no repo yet;
+# an existing one (an earlier image's network installs) is left alone and oculus-flatpak-preinstall fills any gaps.
+set -eu
+seed=${OCULUS_FLATPAK_SEED:-/usr/lib/oculus/flatpak-seed}
+dest=${OCULUS_FLATPAK_DEST:-/var/lib/flatpak}
+state=${OCULUS_PREINSTALL_STATE:-/var/lib/oculus/preinstall}
+
+[ -d "$seed/repo" ] || exit 0
+[ -e "$state/.seeded" ] && exit 0
+mkdir -p "$state"
+if [ ! -e "$dest/repo" ]; then
+    mkdir -p "$dest"
+    # Copy beside the target and rename, so an interrupted copy never leaves a half-seeded repo behind.
+    # -a keeps the hardlinks between the ostree repo and the deployed files.
+    tmp=$(mktemp -d "$dest/.seed.XXXXXX")
+    trap 'rm -rf "$tmp"' EXIT
+    cp -a --reflink=auto "$seed/." "$tmp/"
+    for entry in "$tmp"/* "$tmp"/.[!.]*; do
+        [ -e "$entry" ] || continue
+        [ -e "$dest/$(basename "$entry")" ] || mv "$entry" "$dest/"
+    done
+fi
+touch "$state/.seeded"
