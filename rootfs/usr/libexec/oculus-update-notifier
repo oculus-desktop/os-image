@@ -33,6 +33,6 @@ action=$(notify-send --app-name="Oculus Desktop" --icon=software-update-availabl
 case "$action" in
     restart) reboot_now ;;
     # TODO(verify): confirm the Settings URI scheme for the System page on a running session.
-    default) io.elementary.settings settings://system 2>/dev/null || io.elementary.settings & ;;
+    default) com.oculusdesktop.settings settings://system 2>/dev/null || com.oculusdesktop.settings & ;;
 esac
 exit 0

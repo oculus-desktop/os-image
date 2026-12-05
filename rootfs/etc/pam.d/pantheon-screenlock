@@ -1,5 +1,5 @@
 #%PAM-1.0
-# Oculus Desktop in-session lock (io.elementary.greeter --lock).
+# Oculus Desktop in-session lock (com.oculusdesktop.greeter --lock).
 # The greeter only runs pam_authenticate: unlocking proves the password of the session's owner.
 # Account checks (expiry, nologin, Screen Time) are enforced when the session is created.
 auth       substack    system-auth

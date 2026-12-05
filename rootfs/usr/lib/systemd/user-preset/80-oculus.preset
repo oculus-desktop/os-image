@@ -6,7 +6,7 @@ enable oo7-daemon.service
 # Pantheon session services whose [Install] hooks them to gnome-session-initialized.target. Without a preset
 # they stay disabled, so no polkit agent runs (Settings "Unlock" buttons do nothing) and no Bluetooth agent.
 enable io.elementary.desktop.agent-polkit.service
-enable io.elementary.settings-daemon.service
+enable com.oculusdesktop.settings-daemon.service
 enable io.elementary.bluetooth.service
 # Housekeeping (Settings > Security & Privacy, onboarding) writes ~/.config/user-tmpfiles.d/*.conf; this timer
 # runs `systemd-tmpfiles --user --clean` daily. Enable it up front so cleanup does not depend on the
