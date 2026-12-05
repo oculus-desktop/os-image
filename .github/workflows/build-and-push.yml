@@ -120,8 +120,10 @@ jobs:
           TAGS="latest $DATE_TAG $STREAM"
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then TAGS="$TAGS ${GITHUB_REF_NAME}"; fi
           for t in $TAGS; do podman tag "$IMAGE:ci" "$IMAGE:$t"; done
-          podman push --retry 3 --retry-delay 15s --digestfile digest "$IMAGE:latest"
-          for t in $TAGS; do podman push --retry 3 --retry-delay 15s "$IMAGE:$t"; done
+          # Registry uploads occasionally stall and fail (a 10 minute stall once failed a whole run): retry them
+          push_retry() { local i; for i in 1 2 3; do podman push "$@" && return 0; echo "push failed (attempt $i)" >&2; sleep 15; done; return 1; }
+          push_retry --digestfile digest "$IMAGE:latest"
+          for t in $TAGS; do push_retry "$IMAGE:$t"; done
           echo "digest=$(cat digest)" >> "$GITHUB_OUTPUT"
 
       - name: Sign image (keyless)

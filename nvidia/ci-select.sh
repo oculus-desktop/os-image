@@ -63,7 +63,7 @@ for k in $candidates; do
         chosen="$k"
         # Best effort: a failed cache push only costs the next run a rebuild (modules="" falls back to nvidia-build)
         if [ -n "$can_push" ] && podman tag "localhost/nvidia-gate:$k" "$ref" \
-             && podman push -q --retry 3 --retry-delay 15s "$ref" >&2; then
+             && { podman push -q "$ref" || { sleep 15; podman push -q "$ref"; }; } >&2; then
             modules="$ref"
         fi
         echo "::endgroup::" >&2; break
