@@ -8,3 +8,7 @@ enable oo7-daemon.service
 enable io.elementary.desktop.agent-polkit.service
 enable io.elementary.settings-daemon.service
 enable io.elementary.bluetooth.service
+# Housekeeping (Settings > Security & Privacy, onboarding) writes ~/.config/user-tmpfiles.d/*.conf; this timer
+# runs `systemd-tmpfiles --user --clean` daily. Enable it up front so cleanup does not depend on the
+# settings daemon's one-time D-Bus enable call.
+enable systemd-tmpfiles-clean.timer

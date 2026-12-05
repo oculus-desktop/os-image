@@ -73,7 +73,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers \
       oculus-settings-sharing oculus-settings-wacom oculus-monitor oculus-contractor \
-      oculus-shortcut-overlay oculus-release oculus-backgrounds oculus-plymouth-theme \
+      oculus-shortcut-overlay oculus-feedback oculus-release oculus-backgrounds oculus-plymouth-theme \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; [ $rc -eq 0 ] || exit $rc \
     && rpm -qa --qf '%{NAME}\n' | sort -u > /after.txt \
     && comm -13 /before.txt /after.txt | grep -vE '^(oculus-|gpg-pubkey)' > /closure.txt \
@@ -233,7 +233,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers \
       oculus-settings-sharing oculus-settings-wacom oculus-monitor oculus-contractor \
-      oculus-shortcut-overlay oculus-release oculus-backgrounds oculus-plymouth-theme \
+      oculus-shortcut-overlay oculus-feedback oculus-release oculus-backgrounds oculus-plymouth-theme \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
 
 # Oculus is a Pantheon-only desktop: no GNOME session entries and no gnome-shell/gdm (oculus-session-settings

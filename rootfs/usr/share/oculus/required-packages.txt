@@ -14,6 +14,7 @@ oculus-sideload
 oculus-monitor
 oculus-contractor
 oculus-shortcut-overlay
+oculus-feedback
 oculus-icons
 oculus-stylesheet
 oculus-sound-theme
