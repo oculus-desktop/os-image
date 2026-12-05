@@ -14,7 +14,7 @@ trap nvidia_repo_remove EXIT
 # the exact version the kernel modules were built from. nvidia-settings is left out on purpose: the
 # Displays panel and switcheroo-control cover what Oculus needs.
 dnf -y install --setopt=install_weak_deps=False "$out"/oculus-nvidia-kmod-*.rpm \
-    "nvidia-driver-3:$nv" "nvidia-driver-cuda-libs-3:$nv" \
+    "nvidia-driver-3:$nv" "nvidia-driver-cuda-libs-3:$nv" "nvidia-driver-cuda-3:$nv" \
     "nvidia-persistenced-3:$nv" "nvidia-modprobe-3:$nv" libva-nvidia-driver
 dnf clean all
 nvidia_repo_remove; trap - EXIT
