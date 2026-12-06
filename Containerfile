@@ -198,7 +198,9 @@ RUN dnf -y install switcheroo-control mokutil && dnf clean all
 # ---------------------------------------------------------------------------
 FROM ${FEDORA_TIER} AS flatpak-seed-build
 COPY rootfs/etc/flatpak/remotes.d/oculus.flatpakrepo /etc/flatpak/remotes.d/oculus.flatpakrepo
-COPY rootfs/etc/flatpak/installations.d/oculus-seed.conf /etc/flatpak/installations.d/oculus-seed.conf
+# Registers the seed installation for this build stage only. It stays out of rootfs/ so the final image does not
+# register it: otherwise root's `flatpak update` tries to refresh it, and /usr is read-only.
+COPY seed/oculus-seed.conf /etc/flatpak/installations.d/oculus-seed.conf
 COPY rootfs/usr/share/oculus/preinstall.list /usr/share/oculus/preinstall.list
 # Prebake the default apps (preinstall.list) into the image: install them at build time into a seed installation under
 # /usr (/etc/flatpak/installations.d/oculus-seed.conf). oculus-flatpak-seed copies it into /var/lib/flatpak on first

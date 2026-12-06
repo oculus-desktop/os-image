@@ -39,7 +39,7 @@ print("\n".join(sorted(rows)))
 PY
 )"
 intent="$( { printf '%s\n' "$stage" "$TIER" "$apps"
-             cat "$root/rootfs/etc/flatpak/remotes.d/oculus.flatpakrepo" "$root/rootfs/etc/flatpak/installations.d/oculus-seed.conf" \
+             cat "$root/rootfs/etc/flatpak/remotes.d/oculus.flatpakrepo" "$root/seed/oculus-seed.conf" \
                  "$root/rootfs/usr/share/oculus/preinstall.list"; } | fp)"
 echo "seed intent fingerprint: $intent" >&2
 
