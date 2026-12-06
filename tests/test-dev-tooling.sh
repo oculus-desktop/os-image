@@ -76,6 +76,16 @@ case "$out" in *"definitely-not-a-command"*"not found"*) ;; *) fail "unknown com
 
 # oculus-dev: help works and rejects unknown commands
 bash "$root/usr/bin/oculus-dev" help | grep -q doctor || fail "oculus-dev help"
+# oculus-dev signers: adds the user's own key once and points git at the file
+signers_home=$(mktemp -d)
+mkdir -p "$signers_home/.ssh"
+ssh-keygen -q -t ed25519 -N "" -C test -f "$signers_home/.ssh/id_ed25519"
+HOME=$signers_home GIT_CONFIG_GLOBAL="$signers_home/gitconfig" git config --global user.email dev@example.com
+for _ in 1 2; do HOME=$signers_home GIT_CONFIG_GLOBAL="$signers_home/gitconfig" bash "$root/usr/bin/oculus-dev" signers >/dev/null || fail "oculus-dev signers failed"; done
+[ "$(wc -l < "$signers_home/.ssh/allowed_signers")" = 1 ] || fail "oculus-dev signers must be idempotent"
+grep -q '^dev@example.com ssh-ed25519 ' "$signers_home/.ssh/allowed_signers" || fail "oculus-dev signers entry format"
+[ "$(HOME=$signers_home GIT_CONFIG_GLOBAL="$signers_home/gitconfig" git config --global gpg.ssh.allowedSignersFile)" = "$signers_home/.ssh/allowed_signers" ] || fail "oculus-dev signers must set gpg.ssh.allowedSignersFile"
+rm -rf "$signers_home"
 ! bash "$root/usr/bin/oculus-dev" bogus 2>/dev/null || fail "oculus-dev must reject unknown commands"
 
 # oculus-vm: create/run build the expected QEMU command line (stub qemu-img, dry run)

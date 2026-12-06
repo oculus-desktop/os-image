@@ -1,6 +1,7 @@
 #!/bin/bash
 # Oculus Desktop developer helper. See docs/adr/0010-developer-platform.md.
 #   oculus-dev doctor            check the developer platform (podman socket, ssh agent, keyring, local CA, mise, git)
+#   oculus-dev signers           trust your own SSH key for `git log --show-signature` (also done by setup)
 #   oculus-dev setup             one-time git identity, SSH key, GitHub login and SSH commit signing (interactive)
 #   oculus-dev up <service...>   start local services (postgres redis mailpit minio) as rootless Quadlet containers
 #   oculus-dev down <service>    stop and remove one
@@ -46,8 +47,30 @@ doctor() {
     name=$(git config --global user.name 2>/dev/null); mail=$(git config --global user.email 2>/dev/null)
     if [ -n "$name" ] && [ -n "$mail" ]; then ok "identity: $name <$mail>"; else bad "git identity not set" "oculus-dev setup"; fi
     if [ "$(git config --global gpg.format 2>/dev/null)" = ssh ] && [ -n "$(git config --global user.signingkey 2>/dev/null)" ]; then ok "SSH commit signing configured"; else warn "SSH commit signing not configured (oculus-dev setup)"; fi
+    if [ "$(git config --global gpg.format 2>/dev/null)" = ssh ]; then
+        signers_file=$(git config --global gpg.ssh.allowedSignersFile 2>/dev/null)
+        if [ -n "$signers_file" ] && [ -e "${signers_file/#\~/$HOME}" ]; then ok "signature verification: trusted signers file present"; else warn "git cannot verify signatures yet (oculus-dev signers)"; fi
+    fi
     echo
     if [ "$fails" -eq 0 ]; then echo "All good."; else echo "$fails problem(s) found."; return 1; fi
+}
+
+# Let `git log --show-signature` and `git verify-commit` check your own SSH signatures: git needs a list of trusted
+# signers. Idempotent, never prompts.
+signers() {
+    local key mail file
+    key=$HOME/.ssh/id_ed25519.pub
+    mail=$(git config --global user.email 2>/dev/null)
+    [ -r "$key" ] || { echo "no SSH key at $key (run: oculus-dev setup)" >&2; return 1; }
+    [ -n "$mail" ] || { echo "git user.email is not set (run: oculus-dev setup)" >&2; return 1; }
+    file=$(git config --global gpg.ssh.allowedSignersFile 2>/dev/null)
+    [ -n "$file" ] || file=$HOME/.ssh/allowed_signers
+    file=${file/#\~/$HOME}
+    mkdir -p "$(dirname "$file")"
+    local entry="$mail $(cut -d' ' -f1,2 "$key")"
+    grep -qxF "$entry" "$file" 2>/dev/null || printf '%s\n' "$entry" >> "$file"
+    git config --global gpg.ssh.allowedSignersFile "$file"
+    echo "Trusted signer added to $file"
 }
 
 setup() {
@@ -67,6 +90,7 @@ setup() {
     git config --global user.signingkey "$key.pub"
     git config --global commit.gpgsign true
     git config --global tag.gpgsign true
+    signers
     if command -v gh >/dev/null 2>&1; then
         if ! gh auth status >/dev/null 2>&1; then gh auth login --git-protocol ssh --web -s admin:public_key,admin:ssh_signing_key || true; fi
         if gh auth status >/dev/null 2>&1; then
@@ -139,12 +163,13 @@ CADDY
 case "${1:-}" in
     doctor) doctor ;;
     setup) setup ;;
+    signers) signers ;;
     up) shift; up "$@" ;;
     down) shift; down "$@" ;;
     list) list ;;
     proxy) proxy ;;
     route) shift; route "$@" ;;
     vm) shift; exec oculus-vm "$@" ;;
-    -h|--help|help|"") sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
+    -h|--help|help|"") sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) echo "oculus-dev: unknown command: $1" >&2; exit 2 ;;
 esac
