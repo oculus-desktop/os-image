@@ -66,3 +66,4 @@ nss-tools
 podman-docker
 podman-compose
 mise
+steam-devices

@@ -116,7 +116,7 @@ RUN --mount=type=bind,from=closure-probe,source=/closure.txt,target=/closure.txt
 # games request the Performance profile (see ADR 0007); localsearch is the file index behind Slingshot file search and bc powers its calculator. /usr is read-only at runtime,
 # so every locale a user may pick must be baked in here (see docs: Locales).
 RUN dnf -y install \
-      firewalld chrony upower tuned tuned-ppd gamemode localsearch bc accountsservice iio-sensor-proxy \
+      firewalld chrony upower tuned tuned-ppd gamemode steam-devices localsearch bc accountsservice iio-sensor-proxy \
       glibc-langpack-en glibc-langpack-de glibc-langpack-fr glibc-langpack-es glibc-langpack-it \
       glibc-langpack-pt glibc-langpack-nl glibc-langpack-pl glibc-langpack-ru glibc-langpack-uk \
       glibc-langpack-tr glibc-langpack-sv glibc-langpack-ja glibc-langpack-ko glibc-langpack-zh \
