@@ -51,7 +51,7 @@ FROM ${NVIDIA_MODULES} AS nvidia-out
 # What the Oculus RPMs pull in from Fedora: install them in a throwaway stage and record the packages that were not
 # already there. The Fedora packages tier 1 lists explicitly are installed here too, so dnf makes the same dependency
 # choices as in tier 1 (e.g. tuned-ppd, not power-profiles-daemon, for ppd-service). Tier 1 installs that list, so the final image's `dnf install oculus-*` only has Oculus RPMs left to
-# fetch. Only the package NAMES leave this stage, so Oculus RPM changes do not invalidate tier 1.
+# fetch (libghostty-* are Oculus-built too, so they are filtered out like oculus-*). Only the package NAMES leave this stage, so Oculus RPM changes do not invalidate tier 1.
 FROM base AS closure-probe
 RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
     printf '[oculus-pantheon]\nname=Oculus Pantheon (build-time)\nbaseurl=file:///localrepo\nenabled=1\ngpgcheck=0\n' > /etc/yum.repos.d/oculus-pantheon.repo \
@@ -76,7 +76,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-shortcut-overlay oculus-feedback oculus-release oculus-backgrounds oculus-plymouth-theme \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; [ $rc -eq 0 ] || exit $rc \
     && rpm -qa --qf '%{NAME}\n' | sort -u > /after.txt \
-    && comm -13 /before.txt /after.txt | grep -vE '^(oculus-|gpg-pubkey)' > /closure.txt \
+    && comm -13 /before.txt /after.txt | grep -vE '^(oculus-|libghostty-|gpg-pubkey)' > /closure.txt \
     && test -s /closure.txt
 
 # ---------------------------------------------------------------------------
