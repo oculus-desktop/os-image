@@ -1,0 +1,18 @@
+[Unit]
+Description=Local MinIO S3 (oculus-dev)
+
+[Container]
+Image=quay.io/minio/minio:latest
+ContainerName=oculus-minio
+Exec=server /data --console-address :9001
+Environment=MINIO_ROOT_USER=minioadmin
+Environment=MINIO_ROOT_PASSWORD=minioadmin
+PublishPort=127.0.0.1:9000:9000
+PublishPort=127.0.0.1:9001:9001
+Volume=oculus-minio-data:/data
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

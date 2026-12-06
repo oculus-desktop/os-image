@@ -1,0 +1,14 @@
+[Unit]
+Description=Local Mailpit SMTP catcher (oculus-dev)
+
+[Container]
+Image=docker.io/axllent/mailpit:latest
+ContainerName=oculus-mailpit
+PublishPort=127.0.0.1:1025:1025
+PublishPort=127.0.0.1:8025:8025
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

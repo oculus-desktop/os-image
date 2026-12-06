@@ -1,0 +1,13 @@
+# Installed once into the user's Toolbox the first time oculus-toolbox-enter creates it (native build tooling for the
+# immutable host). Skip with: oculus-toolbox-enter --no-dev-packages
+gcc
+gcc-c++
+make
+cmake
+clang
+gdb
+strace
+ltrace
+perf
+valgrind
+pkgconf-pkg-config

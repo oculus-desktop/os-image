@@ -1,0 +1,13 @@
+[Unit]
+Description=Local Redis (oculus-dev)
+
+[Container]
+Image=docker.io/library/redis:7
+ContainerName=oculus-redis
+PublishPort=127.0.0.1:6379:6379
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=Local HTTPS proxy for *.localhost (oculus-dev)
+
+[Container]
+Image=docker.io/library/caddy:2
+ContainerName=oculus-caddy
+# Host network: reach dev servers on localhost, and bind 80/443 (net.ipv4.ip_unprivileged_port_start=80)
+Network=host
+Volume=%h/.config/oculus/Caddyfile:/etc/caddy/Caddyfile:ro,Z
+Volume=%h/.local/share/mkcert:/certs:ro,Z
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

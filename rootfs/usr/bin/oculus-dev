@@ -1,0 +1,142 @@
+#!/bin/bash
+# Oculus Desktop developer helper. See docs/adr/0010-developer-platform.md.
+#   oculus-dev doctor            check the developer platform (podman socket, ssh agent, keyring, local CA, mise, git)
+#   oculus-dev setup             one-time git identity, SSH key, GitHub login and SSH commit signing (interactive)
+#   oculus-dev up <service...>   start local services (postgres redis mailpit minio) as rootless Quadlet containers
+#   oculus-dev down <service>    stop and remove one
+#   oculus-dev list              services available / running
+#   oculus-dev proxy             run Caddy on :80/:443 with the mkcert *.localhost certificate
+#   oculus-dev route <name> <port>  route https://<name>.localhost to localhost:<port> (needs the proxy)
+set -u
+TEMPLATES=${OCULUS_QUADLET_DIR:-/usr/share/oculus/quadlet}
+CA=/var/lib/oculus/mkcert
+cfg=${XDG_CONFIG_HOME:-$HOME/.config}
+units=$cfg/containers/systemd
+state=${XDG_DATA_HOME:-$HOME/.local/share}
+
+fails=0
+ok()   { printf '  \033[32mok\033[0m    %s\n' "$*"; }
+bad()  { printf '  \033[31mFAIL\033[0m  %s\n         fix: %s\n' "$1" "$2"; fails=$((fails + 1)); }
+warn() { printf '  \033[33mwarn\033[0m  %s\n' "$*"; }
+
+doctor() {
+    echo "Containers"
+    if systemctl --user is-active --quiet podman.socket; then ok "podman.socket (user) is active"; else bad "user podman.socket is not active" "systemctl --user enable --now podman.socket"; fi
+    case "${DOCKER_HOST:-}" in unix://*/podman/podman.sock) ok "DOCKER_HOST=$DOCKER_HOST" ;; *) bad "DOCKER_HOST is not set to the podman socket" "log out and in again (set by /etc/environment.d/50-oculus-containers.conf)" ;; esac
+    if docker version >/dev/null 2>&1; then ok "docker CLI reaches podman"; else bad "docker CLI cannot reach the podman API" "check: docker version"; fi
+    echo "SSH agent and keyring"
+    if [ -S "${SSH_AUTH_SOCK:-}" ]; then ok "SSH_AUTH_SOCK=$SSH_AUTH_SOCK"; else bad "SSH_AUTH_SOCK is not a socket" "systemctl --user enable --now gcr-ssh-agent.socket; log out and in"; fi
+    ssh-add -l >/dev/null 2>&1; rc=$?
+    if [ $rc -eq 0 ]; then ok "ssh agent has keys loaded"; elif [ $rc -eq 1 ]; then warn "ssh agent is running with no keys yet (keys in ~/.ssh load on first use)"; else bad "cannot talk to the ssh agent" "systemctl --user restart gcr-ssh-agent.service"; fi
+    if systemctl --user is-active --quiet oo7-daemon.service; then ok "oo7 keyring daemon is active"; else bad "oo7-daemon is not running" "systemctl --user start oo7-daemon.service"; fi
+    echo "Local HTTPS"
+    if [ -e "$CA/rootCA.pem" ]; then ok "local CA exists ($CA)"; else bad "no local CA yet" "sudo systemctl start oculus-mkcert-ca.service"; fi
+    if trust list 2>/dev/null | grep -qi mkcert; then ok "local CA is trusted system-wide"; else bad "local CA is not in the system trust store" "sudo /usr/libexec/oculus-mkcert-ca"; fi
+    if [ -e "$state/oculus/mkcert-user-done" ]; then ok "per-user setup done"; else warn "per-user setup pending (runs at next login: systemctl --user start oculus-mkcert-user.service)"; fi
+    echo "Toolchains"
+    if command -v mise >/dev/null 2>&1; then ok "$(mise --version 2>/dev/null | head -1)"; else bad "mise not found" "this image should ship it"; fi
+    echo "Git"
+    name=$(git config --global user.name 2>/dev/null); mail=$(git config --global user.email 2>/dev/null)
+    if [ -n "$name" ] && [ -n "$mail" ]; then ok "identity: $name <$mail>"; else bad "git identity not set" "oculus-dev setup"; fi
+    if [ "$(git config --global gpg.format 2>/dev/null)" = ssh ] && [ -n "$(git config --global user.signingkey 2>/dev/null)" ]; then ok "SSH commit signing configured"; else warn "SSH commit signing not configured (oculus-dev setup)"; fi
+    echo
+    if [ "$fails" -eq 0 ]; then echo "All good."; else echo "$fails problem(s) found."; return 1; fi
+}
+
+setup() {
+    [ -t 0 ] || { echo "oculus-dev setup is interactive" >&2; exit 1; }
+    local name mail key
+    name=$(git config --global user.name 2>/dev/null)
+    mail=$(git config --global user.email 2>/dev/null)
+    [ -n "$name" ] || { read -r -p "Your name for git commits: " name; git config --global user.name "$name"; }
+    [ -n "$mail" ] || { read -r -p "Your email for git commits: " mail; git config --global user.email "$mail"; }
+    key=$HOME/.ssh/id_ed25519
+    if [ ! -e "$key" ]; then
+        echo "Creating an SSH key ($key). Choose a passphrase: it is remembered by the keyring after the first use."
+        mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+        ssh-keygen -t ed25519 -C "$mail" -f "$key" || exit 1
+    fi
+    git config --global gpg.format ssh
+    git config --global user.signingkey "$key.pub"
+    git config --global commit.gpgsign true
+    git config --global tag.gpgsign true
+    if command -v gh >/dev/null 2>&1; then
+        if ! gh auth status >/dev/null 2>&1; then gh auth login --git-protocol ssh --web -s admin:public_key,admin:ssh_signing_key || true; fi
+        if gh auth status >/dev/null 2>&1; then
+            gh ssh-key add "$key.pub" --type authentication --title "$(hostname) (Oculus)" 2>/dev/null || true
+            gh ssh-key add "$key.pub" --type signing --title "$(hostname) (Oculus signing)" 2>/dev/null || true
+        fi
+    fi
+    echo "Done. Run: oculus-dev doctor"
+}
+
+service_names() { for f in "$TEMPLATES"/*.container; do [ -e "$f" ] && basename "$f" .container; done | grep -v '^caddy$'; }
+
+up() {
+    [ $# -gt 0 ] || { echo "usage: oculus-dev up <service...> ($(service_names | paste -sd' '))" >&2; exit 2; }
+    mkdir -p "$units"
+    for s in "$@"; do
+        [ -e "$TEMPLATES/$s.container" ] || { echo "unknown service: $s" >&2; exit 2; }
+        cp "$TEMPLATES/$s.container" "$units/oculus-$s.container"
+    done
+    systemctl --user daemon-reload
+    for s in "$@"; do systemctl --user start "oculus-$s.service" && echo "started $s (https://$s.localhost if routed, see: oculus-dev route)"; done
+}
+
+down() {
+    for s in "$@"; do
+        systemctl --user stop "oculus-$s.service" 2>/dev/null
+        rm -f "$units/oculus-$s.container"
+    done
+    systemctl --user daemon-reload
+}
+
+list() {
+    for s in $(service_names) caddy; do
+        if systemctl --user is-active --quiet "oculus-$s.service" 2>/dev/null; then echo "$s  running"; else echo "$s  stopped"; fi
+    done
+}
+
+caddyfile=$cfg/oculus/Caddyfile
+proxy() {
+    local certdir=$state/mkcert
+    [ -e "$certdir/localhost+wildcard.pem" ] || { echo "no localhost certificate yet: run oculus-dev doctor" >&2; exit 1; }
+    mkdir -p "$cfg/oculus"
+    [ -e "$caddyfile" ] || cat > "$caddyfile" <<'CADDY'
+# Managed by `oculus-dev route <name> <port>`. Edit freely.
+{
+	auto_https off
+}
+CADDY
+    mkdir -p "$units"
+    cp "$TEMPLATES/caddy.container" "$units/oculus-caddy.container"
+    systemctl --user daemon-reload && systemctl --user restart oculus-caddy.service && echo "proxy running on :80/:443"
+}
+
+route() {
+    local name=${1:-} port=${2:-}
+    [[ $name =~ ^[a-z0-9-]+$ && $port =~ ^[0-9]+$ ]] || { echo "usage: oculus-dev route <name> <port>" >&2; exit 2; }
+    [ -e "$caddyfile" ] || proxy || exit 1
+    grep -q "^https://$name.localhost" "$caddyfile" 2>/dev/null && { echo "route for $name.localhost already exists in $caddyfile" >&2; exit 1; }
+    cat >> "$caddyfile" <<CADDY
+
+https://$name.localhost {
+	tls /certs/localhost+wildcard.pem /certs/localhost+wildcard-key.pem
+	reverse_proxy localhost:$port
+}
+CADDY
+    systemctl --user restart oculus-caddy.service 2>/dev/null
+    echo "https://$name.localhost -> localhost:$port"
+}
+
+case "${1:-}" in
+    doctor) doctor ;;
+    setup) setup ;;
+    up) shift; up "$@" ;;
+    down) shift; down "$@" ;;
+    list) list ;;
+    proxy) proxy ;;
+    route) shift; route "$@" ;;
+    -h|--help|help|"") sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) echo "oculus-dev: unknown command: $1" >&2; exit 2 ;;
+esac

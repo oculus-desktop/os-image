@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Developer Setup
+Comment=Set up git, SSH keys and commit signing, and check the developer platform
+Exec=com.oculusdesktop.terminal -e "oculus-dev setup"
+Icon=utilities-terminal
+Terminal=false
+Categories=Development;
