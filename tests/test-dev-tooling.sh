@@ -26,6 +26,9 @@ for f in "$root"/etc/environment.d/*.conf; do
     bad=$(grep -vE '^\s*(#|$)|^[A-Z_][A-Z0-9_]*=.+$' "$f" || true)
     [ -z "$bad" ] || fail "$f has malformed lines: $bad"
 done
+# environment.d cannot expand any ${VARIABLE} (a PATH=${PATH}:... line left a session without a usable PATH)
+! grep -rqsF '${' "$root/etc/environment.d" || fail "environment.d files must not reference variables (they are not expanded)"
+grep -q 'flatpak/exports/bin' "$root/usr/libexec/oculus-session-env" || fail "oculus-session-env must add the Flatpak exports to PATH"
 # environment.d cannot expand ${XDG_RUNTIME_DIR} (the user manager does not have it yet), so these are exported by a service
 for var in SSH_AUTH_SOCK DOCKER_HOST TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE; do
     ! grep -rqs "^$var=.*XDG_RUNTIME_DIR" "$root/etc/environment.d" || fail "$var must not be set in environment.d with \${XDG_RUNTIME_DIR}"

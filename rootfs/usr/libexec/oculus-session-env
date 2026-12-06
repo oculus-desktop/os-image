@@ -1,15 +1,25 @@
 #!/bin/sh
-# Export the per-user socket paths into the systemd user manager, so every app started in the session (terminals,
-# editors, IDEs) sees them:
+# Export per-user values into the systemd user manager, so every app started in the session (terminals, editors,
+# IDEs, the datetime indicator) sees them:
+#   PATH                                     gains the Flatpak exports/bin directories (bare-name launches of Flatpak
+#                                            commands, e.g. the datetime indicator running com.oculusdesktop.calendar)
 #   SSH_AUTH_SOCK                            gcr-ssh-agent, passphrases kept in the oo7 keyring
 #   DOCKER_HOST, TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE   the rootless podman API socket
 #
-# Why a service and not /etc/environment.d: environment.d expands ${XDG_RUNTIME_DIR} before the user manager has that
-# variable, so the files would hand every program the literal text "${XDG_RUNTIME_DIR}/gcr/ssh". Run again after a
-# `systemctl --user daemon-reload` is not needed: set-environment values survive reloads.
+# Why a service and not /etc/environment.d: environment.d expands ${VARIABLE}s before the user manager has them
+# (XDG_RUNTIME_DIR, and PATH itself), so a file such as `PATH=${PATH}:/x` hands every program the literal text
+# "${PATH}:/x" and the session cannot start anything. Never reference a variable from an environment.d file.
+# set-environment values survive `systemctl --user daemon-reload`.
 set -eu
 runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+# Append the Flatpak command directories to the session PATH once
+path=${PATH:-/usr/local/bin:/usr/bin}
+for dir in /var/lib/flatpak/exports/bin "${HOME:-/nonexistent}/.local/share/flatpak/exports/bin"; do
+    case ":$path:" in *":$dir:"*) ;; *) path=$path:$dir ;; esac
+done
+
 exec systemctl --user set-environment \
+    "PATH=$path" \
     "SSH_AUTH_SOCK=$runtime/gcr/ssh" \
     "DOCKER_HOST=unix://$runtime/podman/podman.sock" \
     "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=$runtime/podman/podman.sock"
