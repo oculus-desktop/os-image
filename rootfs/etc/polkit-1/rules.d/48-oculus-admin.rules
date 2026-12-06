@@ -1,0 +1,11 @@
+// Oculus Desktop: administrators authenticate as themselves, as on Fedora Workstation.
+//
+// polkit asks "who may authenticate for this action" by expanding the admin identity (Fedora's default is
+// unix-group:wheel) into the group's members. The first user is a systemd-homed account that has no /etc/group entry, so
+// the expansion finds nobody and polkit falls back to root, whose password does not exist ("Date & Time" and every other
+// auth_admin action asked for it). `isInGroup` does see homed memberships, so name the caller directly.
+polkit.addAdminRule(function(action, subject) {
+    if (subject.isInGroup("wheel")) {
+        return ["unix-user:" + subject.user];
+    }
+});
