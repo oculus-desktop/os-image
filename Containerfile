@@ -156,9 +156,15 @@ RUN dnf -y install \
       rsms-inter-fonts tumbler jq libnotify flatpak dbus-daemon fwupd greetd greetd-selinux kmscon malcontent malcontent-pam pam_oo7 oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman toolbox zram-generator-defaults \
     && dnf clean all
 
-# Virtual machines: QEMU with UEFI firmware (edk2-ovmf) and virtiofsd for shared folders. bubblewrap comes with flatpak.
-# rootfs/etc/modules-load.d/vhost-vsock.conf loads the vsock module guests talk to the host over.
-RUN dnf -y install qemu-system-x86-core edk2-ovmf virtiofsd && dnf clean all
+# Virtual machines: QEMU with KVM, UEFI firmware (edk2-ovmf) and virtiofsd for shared folders. bubblewrap comes with flatpak.
+# qemu-system-x86 (not -core) brings the display (GTK/SDL, virtio-gpu, OpenGL), audio (PipeWire), USB redirect and block
+# modules a desktop VM needs; qemu-img creates disks; swtpm is the software TPM (Windows 11); passt is user-mode networking;
+# qemu-system-aarch64-core + edk2-aarch64 run arm64 VMs; qemu-user-static-aarch64 registers binfmt handlers so podman can
+# run and build arm64 containers. /dev/kvm is world-accessible (Fedora's default udev rule). `oculus-vm` wraps all of it.
+# rootfs/etc/modules-load.d/ loads vhost_vsock and vhost_net (guest networking and vsock offload).
+RUN dnf -y install qemu-system-x86 qemu-img edk2-ovmf virtiofsd swtpm swtpm-tools passt \
+      qemu-system-aarch64-core edk2-aarch64 qemu-user-static-aarch64 \
+    && dnf clean all
 
 # Developer tooling (see docs/adr/0010-developer-platform.md). git + helpers: git-credential-oo7 is the Secret Service
 # credential helper, delta/difftastic are the pager and structural diff (rootfs/etc/gitconfig). gcr provides

@@ -1,0 +1,123 @@
+#!/bin/bash
+# Oculus Desktop: create and run QEMU/KVM virtual machines without libvirt (rootless).
+#   oculus-vm create <name> [--iso FILE] [--disk 40G] [--mem 4G] [--cpus N] [--arch x86_64|aarch64]
+#                           [--secureboot] [--no-tpm] [--share DIR]
+#   oculus-vm run <name> [--iso FILE] [--ssh-port N] [--headless]
+#   oculus-vm list | delete <name> | doctor
+# x86_64 guests: UEFI (OVMF), virtio disk/net/GPU, PipeWire audio, software TPM 2.0 (swtpm), KVM when /dev/kvm is usable.
+# --share DIR exposes a host folder through virtiofs; in the guest: mount -t virtiofs share /mnt
+# aarch64 guests run under emulation (slow, no TPM or sharing). OCULUS_VM_DRYRUN=1 prints the QEMU command only.
+set -u
+root=${OCULUS_VM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/oculus/vms}
+ovmf=${OCULUS_OVMF_DIR:-/usr/share/edk2/ovmf}
+die() { echo "oculus-vm: $*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || die "$1 not found"; }
+
+doctor() {
+    local fails=0
+    chk() { if eval "$2" >/dev/null 2>&1; then printf '  ok    %s\n' "$1"; else printf '  FAIL  %s\n         fix: %s\n' "$1" "$3"; fails=$((fails + 1)); fi; }
+    chk "/dev/kvm is usable" "[ -r /dev/kvm ] && [ -w /dev/kvm ]" "enable virtualization (VT-x/AMD-V) in firmware; check lsmod | grep kvm"
+    chk "qemu-system-x86_64" "command -v qemu-system-x86_64" "image is missing qemu-system-x86"
+    chk "qemu-img" "command -v qemu-img" "image is missing qemu-img"
+    chk "UEFI firmware (OVMF)" "[ -e /usr/share/edk2/ovmf/OVMF_CODE.fd ]" "image is missing edk2-ovmf"
+    chk "swtpm (TPM 2.0)" "command -v swtpm" "image is missing swtpm"
+    chk "virtiofsd (shared folders)" "[ -x /usr/libexec/virtiofsd ]" "image is missing virtiofsd"
+    chk "vhost_vsock and vhost_net loaded" "lsmod | grep -q '^vhost_vsock' && lsmod | grep -q '^vhost_net'" "sudo modprobe vhost_vsock vhost_net (loaded at boot by modules-load.d)"
+    chk "arm64 binfmt (podman --platform linux/arm64)" "[ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]" "sudo systemctl restart systemd-binfmt.service"
+    [ "$fails" -eq 0 ] && echo "VM support OK." || { echo "$fails problem(s)."; return 1; }
+}
+
+create() {
+    local name=${1:-}; shift || true
+    [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || die "usage: oculus-vm create <name> [options]"
+    local iso="" disk=40G mem=4G cpus=$(( $(nproc) > 4 ? 4 : $(nproc) )) arch=x86_64 sb=0 tpm=1 share=""
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --iso) iso=$2; shift 2 ;; --disk) disk=$2; shift 2 ;; --mem) mem=$2; shift 2 ;; --cpus) cpus=$2; shift 2 ;;
+            --arch) arch=$2; shift 2 ;; --secureboot) sb=1; shift ;; --no-tpm) tpm=0; shift ;; --share) share=$2; shift 2 ;;
+            *) die "unknown option: $1" ;;
+        esac
+    done
+    case $arch in x86_64|aarch64) ;; *) die "--arch must be x86_64 or aarch64" ;; esac
+    [ -z "$iso" ] || [ -r "$iso" ] || die "cannot read ISO: $iso"
+    [ -z "$share" ] || [ -d "$share" ] || die "not a directory: $share"
+    [ ! -e "$root/$name" ] || die "VM '$name' already exists"
+    need qemu-img
+    mkdir -p "$root/$name"
+    qemu-img create -f qcow2 "$root/$name/disk.qcow2" "$disk" >/dev/null || die "could not create the disk"
+    if [ "$arch" = x86_64 ]; then
+        local vars=OVMF_VARS.fd; [ "$sb" = 1 ] && vars=OVMF_VARS.secboot.fd
+        cp "$ovmf/$vars" "$root/$name/vars.fd"
+    fi
+    [ "$arch" = x86_64 ] || tpm=0
+    [ -z "$iso" ] || iso=$(readlink -f "$iso")
+    [ -z "$share" ] || share=$(readlink -f "$share")
+    printf 'ARCH=%q\nMEM=%q\nCPUS=%q\nSECUREBOOT=%q\nTPM=%q\nSHARE=%q\nISO=%q\n' "$arch" "$mem" "$cpus" "$sb" "$tpm" "$share" "$iso" > "$root/$name/vm.conf"
+    echo "Created VM '$name' in $root/$name. Start it with: oculus-vm run $name"
+}
+
+run() {
+    local name=${1:-}; shift || true
+    [ -e "$root/$name/vm.conf" ] || die "no such VM: $name (see: oculus-vm list)"
+    local ARCH MEM CPUS SECUREBOOT TPM SHARE ISO ssh=2222 headless=0
+    # shellcheck disable=SC1090
+    . "$root/$name/vm.conf"
+    while [ $# -gt 0 ]; do
+        case $1 in --iso) ISO=$2; shift 2 ;; --ssh-port) ssh=$2; shift 2 ;; --headless) headless=1; shift ;; *) die "unknown option: $1" ;; esac
+    done
+    local d=$root/$name q=() bg=()
+    local accel=tcg cpu=max
+    if [ -r /dev/kvm ] && [ -w /dev/kvm ] && [ "$ARCH" = "$(uname -m)" ]; then accel=kvm; cpu=host; fi
+    if [ "$ARCH" = x86_64 ]; then
+        need qemu-system-x86_64
+        q=(qemu-system-x86_64 -machine "q35,accel=$accel" -cpu "$cpu")
+        local code=OVMF_CODE.fd; [ "$SECUREBOOT" = 1 ] && code=OVMF_CODE.secboot.fd
+        q+=(-drive "if=pflash,format=raw,readonly=on,file=$ovmf/$code" -drive "if=pflash,format=raw,file=$d/vars.fd")
+        [ "$SECUREBOOT" = 1 ] && q+=(-global driver=cfi.pflash01,property=secure,value=on)
+        q+=(-device qemu-xhci -device usb-tablet -device usb-kbd)
+        q+=(-audiodev pipewire,id=snd0 -device ich9-intel-hda -device hda-duplex,audiodev=snd0)
+        if [ "$headless" = 1 ]; then q+=(-display none -serial mon:stdio -device virtio-vga)
+        else q+=(-device virtio-vga-gl -display gtk,gl=on); fi
+    else
+        need qemu-system-aarch64
+        q=(qemu-system-aarch64 -machine "virt,accel=$accel" -cpu "$cpu" -bios /usr/share/edk2/aarch64/QEMU_EFI.fd)
+        q+=(-device qemu-xhci -device usb-tablet -device usb-kbd -device virtio-gpu-pci)
+        if [ "$headless" = 1 ]; then q+=(-display none -serial mon:stdio); else q+=(-display gtk); fi
+    fi
+    q+=(-smp "$CPUS" -m "$MEM" -name "$name")
+    q+=(-drive "file=$d/disk.qcow2,if=virtio,format=qcow2,discard=unmap")
+    [ -z "$ISO" ] || q+=(-drive "file=$ISO,media=cdrom,readonly=on")
+    q+=(-nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$ssh-:22" -device virtio-rng-pci)
+    if [ "$TPM" = 1 ]; then
+        need swtpm; mkdir -p "$d/tpm"
+        q+=(-chardev "socket,id=chrtpm,path=$d/swtpm.sock" -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-crb,tpmdev=tpm0)
+        bg+=("swtpm socket --tpm2 --tpmstate dir=$d/tpm --ctrl type=unixio,path=$d/swtpm.sock --terminate --daemon")
+    fi
+    if [ -n "$SHARE" ]; then
+        q+=(-object "memory-backend-memfd,id=mem,size=$MEM,share=on" -numa node,memdev=mem
+            -chardev "socket,id=vfs,path=$d/vfs.sock" -device vhost-user-fs-pci,chardev=vfs,tag=share)
+        bg+=("/usr/libexec/virtiofsd --socket-path=$d/vfs.sock --shared-dir=$SHARE --sandbox namespace &")
+    fi
+    if [ -n "${OCULUS_VM_DRYRUN:-}" ]; then printf '%s ' "${q[@]}"; echo; return 0; fi
+    rm -f "$d/swtpm.sock" "$d/vfs.sock"
+    for b in "${bg[@]+"${bg[@]}"}"; do eval "$b" || die "could not start helper: $b"; done
+    sleep 0.3
+    echo "Starting $name ($ARCH, $accel). SSH into the guest: ssh -p $ssh user@localhost"
+    "${q[@]}"
+    local rc=$?
+    pkill -u "$(id -u)" -f "virtiofsd --socket-path=$d/vfs.sock" 2>/dev/null
+    return $rc
+}
+
+list() { for f in "$root"/*/vm.conf; do [ -e "$f" ] || continue; n=$(basename "$(dirname "$f")"); printf '%s  %s\n' "$n" "$(grep -E '^(ARCH|MEM|CPUS)=' "$f" | tr '\n' ' ')"; done; }
+delete() { [ -e "$root/${1:-/nonexistent}/vm.conf" ] || die "no such VM: ${1:-}"; rm -rf "${root:?}/$1" && echo "deleted $1"; }
+
+case "${1:-}" in
+    create) shift; create "$@" ;;
+    run) shift; run "$@" ;;
+    list) list ;;
+    delete) shift; delete "$@" ;;
+    doctor) doctor ;;
+    -h|--help|help|"") sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) die "unknown command: $1" ;;
+esac

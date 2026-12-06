@@ -7,6 +7,7 @@
 #   oculus-dev list              services available / running
 #   oculus-dev proxy             run Caddy on :80/:443 with the mkcert *.localhost certificate
 #   oculus-dev route <name> <port>  route https://<name>.localhost to localhost:<port> (needs the proxy)
+#   oculus-dev vm ...            QEMU/KVM virtual machines (see: oculus-vm help)
 set -u
 TEMPLATES=${OCULUS_QUADLET_DIR:-/usr/share/oculus/quadlet}
 CA=/var/lib/oculus/mkcert
@@ -35,6 +36,8 @@ doctor() {
     if [ -e "$state/oculus/mkcert-user-done" ]; then ok "per-user setup done"; else warn "per-user setup pending (runs at next login: systemctl --user start oculus-mkcert-user.service)"; fi
     echo "Toolchains"
     if command -v mise >/dev/null 2>&1; then ok "$(mise --version 2>/dev/null | head -1)"; else bad "mise not found" "this image should ship it"; fi
+    echo "Virtual machines"
+    if /usr/bin/oculus-vm doctor >/dev/null 2>&1; then ok "KVM/QEMU ready (oculus-vm doctor)"; else bad "VM support incomplete" "oculus-vm doctor"; fi
     echo "Git"
     name=$(git config --global user.name 2>/dev/null); mail=$(git config --global user.email 2>/dev/null)
     if [ -n "$name" ] && [ -n "$mail" ]; then ok "identity: $name <$mail>"; else bad "git identity not set" "oculus-dev setup"; fi
@@ -137,6 +140,7 @@ case "${1:-}" in
     list) list ;;
     proxy) proxy ;;
     route) shift; route "$@" ;;
+    vm) shift; exec oculus-vm "$@" ;;
     -h|--help|help|"") sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) echo "oculus-dev: unknown command: $1" >&2; exit 2 ;;
 esac

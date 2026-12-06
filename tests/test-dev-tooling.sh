@@ -73,5 +73,23 @@ case "$out" in *"definitely-not-a-command"*"not found"*) ;; *) fail "unknown com
 bash "$root/usr/bin/oculus-dev" help | grep -q doctor || fail "oculus-dev help"
 ! bash "$root/usr/bin/oculus-dev" bogus 2>/dev/null || fail "oculus-dev must reject unknown commands"
 
+# oculus-vm: create/run build the expected QEMU command line (stub qemu-img, dry run)
+for f in usr/bin/oculus-vm; do bash -n "$root/$f" || fail "$f syntax"; done
+mkdir -p "$tmp/ovmf" "$tmp/bin"; : > "$tmp/ovmf/OVMF_VARS.fd"; : > "$tmp/ovmf/OVMF_CODE.fd"; : > "$tmp/ovmf/OVMF_VARS.secboot.fd"
+printf '#!/bin/sh\n: > "$4"\n' > "$tmp/bin/qemu-img"; chmod +x "$tmp/bin/qemu-img"
+for b in qemu-system-x86_64 swtpm; do printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/$b"; chmod +x "$tmp/bin/$b"; done
+vm() { PATH="$tmp/bin:$PATH" OCULUS_VM_DIR="$tmp/vms" OCULUS_OVMF_DIR="$tmp/ovmf" bash "$root/usr/bin/oculus-vm" "$@"; }
+vm create t1 --mem 2G --cpus 2 --secureboot >/dev/null || fail "oculus-vm create"
+[ -e "$tmp/vms/t1/disk.qcow2" ] && [ -e "$tmp/vms/t1/vars.fd" ] || fail "oculus-vm create did not make disk and vars"
+cmd=$(OCULUS_VM_DRYRUN=1 vm run t1 --headless) || fail "oculus-vm run dry run"
+for want in qemu-system-x86_64 'q35,accel=' 'OVMF_CODE.secboot.fd' tpm-crb 'hostfwd=tcp:127.0.0.1:2222-:22' 'virtio-vga' ; do
+    case "$cmd" in *"$want"*) ;; *) fail "qemu command lacks '$want': $cmd" ;; esac
+done
+vm list | grep -q '^t1 ' || fail "oculus-vm list"
+vm delete t1 >/dev/null && [ ! -e "$tmp/vms/t1" ] || fail "oculus-vm delete"
+! vm create 'bad name' 2>/dev/null || fail "oculus-vm must reject odd names"
+grep -qE 'qemu-system-x86[[:space:]]' "$cf" && grep -qE 'qemu-img' "$cf" && grep -qE 'swtpm' "$cf" || fail "Containerfile lacks the QEMU runtime packages"
+[ -s "$root/etc/modules-load.d/vhost-net.conf" ] || fail "vhost_net module config missing"
+
 "$here/test-default-packages.sh" >/dev/null || fail "test-default-packages.sh"
 echo PASS

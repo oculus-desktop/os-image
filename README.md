@@ -75,7 +75,7 @@ See [ADR 0010](../docs/adr/0010-developer-platform.md). In short: git/gh/delta/d
 | Date & Time | `systemd-timedated` + `chronyd` | `chrony` |
 | Language & Region | `systemd-localed`, AccountsService | `accountsservice`, `glibc-langpack-*` |
 | Power | `upower`, `tuned-ppd`, gala `BrightnessManager` | `upower`, `tuned-ppd` |
-| Virtual machines | QEMU, UEFI firmware, virtiofsd, `vhost_vsock` module | `qemu-system-x86-core`, `edk2-ovmf`, `virtiofsd`; `modules-load.d/vhost-vsock.conf` |
+| Virtual machines | QEMU/KVM (GTK display, virtio-gpu GL, PipeWire audio), UEFI, swtpm, virtiofsd, arm64 emulation and binfmt, `vhost_vsock`/`vhost_net`; `oculus-vm` | `qemu-system-x86`, `qemu-img`, `edk2-ovmf`, `swtpm`, `virtiofsd`, `passt`, `qemu-system-aarch64-core`, `qemu-user-static-aarch64`; `modules-load.d/vhost-*.conf` |
 
 ## greetd integration notes (Fedora 45)
 
