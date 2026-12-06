@@ -51,3 +51,5 @@ oculus-settings-sound
 oculus-settings-system
 oculus-settings-useraccounts
 oculus-settings-wacom
+# Fedora defaults we rely on: swap is zram (no swap partition, see oculus-installer BootcBackend).
+zram-generator-defaults

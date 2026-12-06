@@ -153,7 +153,7 @@ RUN dnf -y install \
     && dnf clean all
 
 RUN dnf -y install \
-      rsms-inter-fonts tumbler jq libnotify flatpak dbus-daemon fwupd greetd greetd-selinux kmscon malcontent malcontent-pam pam_oo7 oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman toolbox \
+      rsms-inter-fonts tumbler jq libnotify flatpak dbus-daemon fwupd greetd greetd-selinux kmscon malcontent malcontent-pam pam_oo7 oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman toolbox zram-generator-defaults \
     && dnf clean all
 
 # Virtual machines: QEMU with UEFI firmware (edk2-ovmf) and virtiofsd for shared folders. bubblewrap comes with flatpak.
