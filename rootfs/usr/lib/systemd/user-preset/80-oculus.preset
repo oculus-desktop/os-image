@@ -12,3 +12,10 @@ enable io.elementary.bluetooth.service
 # runs `systemd-tmpfiles --user --clean` daily. Enable it up front so cleanup does not depend on the
 # settings daemon's one-time D-Bus enable call.
 enable systemd-tmpfiles-clean.timer
+# Developer platform (docs/adr/0010-developer-platform.md)
+# SSH agent whose key passphrases live in the oo7 keyring (SSH_AUTH_SOCK is set in /etc/environment.d)
+enable gcr-ssh-agent.socket
+# Rootless podman API socket: DOCKER_HOST / Testcontainers (/etc/environment.d/50-oculus-containers.conf)
+enable podman.socket
+# Trust the machine's local development CA in this user's NSS database, once
+enable oculus-mkcert-user.service

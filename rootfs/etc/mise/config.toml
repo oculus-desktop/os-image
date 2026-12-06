@@ -1,0 +1,4 @@
+# Oculus Desktop system-wide mise defaults (user and project config override these).
+[settings]
+# Honour version files other ecosystems already use (global.json, .nvmrc, .python-version, .ruby-version, ...)
+idiomatic_version_file_enable_tools = ["node", "python", "ruby", "java", "dotnet", "go"]

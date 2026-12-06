@@ -26,3 +26,6 @@ enable nvidia-suspend.service
 enable nvidia-resume.service
 enable nvidia-hibernate.service
 enable nvidia-powerd.service
+# Developer platform
+enable oculus-mkcert-ca.service
+enable pcscd.socket

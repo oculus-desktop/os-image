@@ -160,6 +160,19 @@ RUN dnf -y install \
 # rootfs/etc/modules-load.d/vhost-vsock.conf loads the vsock module guests talk to the host over.
 RUN dnf -y install qemu-system-x86-core edk2-ovmf virtiofsd && dnf clean all
 
+# Developer tooling (see docs/adr/0010-developer-platform.md). git + helpers: git-credential-oo7 is the Secret Service
+# credential helper, delta/difftastic are the pager and structural diff (rootfs/etc/gitconfig). gcr provides
+# gcr-ssh-agent (SSH_AUTH_SOCK, passphrases kept in the oo7 keyring). mkcert + nss-tools back the local HTTPS CA
+# (oculus-mkcert-ca.service); podman-docker/podman-compose give the docker CLI and compose on rootless podman
+# (user podman.socket + DOCKER_HOST in rootfs/etc/environment.d). The rest are everyday CLI tools, FIDO/smartcard
+# support for hardware SSH keys, and adb. mise itself comes from its COPR in the Oculus layer below.
+RUN dnf -y install \
+      git git-lfs gh git-delta difftastic git-credential-oo7 openssh-clients gcr libsecret \
+      mkcert nss-tools podman-docker podman-compose \
+      ripgrep fd-find bat eza fzf zoxide tmux direnv yq btop just \
+      libfido2 pcsc-lite pcsc-lite-ccid yubikey-manager android-tools \
+    && dnf clean all
+
 # ---------------------------------------------------------------------------
 # 3b. NVIDIA graphics: signed open kernel modules (built in the nvidia-build stage) plus NVIDIA's userspace
 #     stack from NVIDIA's official repo. The repo is only used at build time. On machines without an NVIDIA
@@ -238,6 +251,13 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-sharing oculus-settings-wacom oculus-monitor oculus-contractor \
       oculus-shortcut-overlay oculus-feedback oculus-release oculus-backgrounds oculus-plymouth-theme \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
+
+# mise (polyglot toolchain manager, https://mise.jdx.dev) from its COPR. Installed here, not in tier 1, so the Fedora tier
+# stays Fedora-only. The Oculus layers are rebuilt on every CI run (daily schedule, no build cache), so each build takes
+# the newest COPR build. The repo file is removed in the same RUN, like the Pantheon repo above.
+RUN printf '[copr-jdxcode-mise]\nname=mise (COPR jdxcode/mise, build-time)\nbaseurl=https://download.copr.fedorainfracloud.org/results/jdxcode/mise/fedora-$releasever-$basearch/\ngpgcheck=1\ngpgkey=https://download.copr.fedorainfracloud.org/results/jdxcode/mise/pubkey.gpg\nenabled=1\nskip_if_unavailable=0\n' > /etc/yum.repos.d/copr-jdxcode-mise.repo \
+    && dnf -y install mise \
+    ; rc=$?; rm -f /etc/yum.repos.d/copr-jdxcode-mise.repo; dnf clean all; exit $rc
 
 # Oculus is a Pantheon-only desktop: no GNOME session entries and no gnome-shell/gdm (oculus-session-settings
 # no longer requires gnome-session-wayland-session). Keep the guard so a future dependency cannot bring one back.
@@ -323,5 +343,12 @@ RUN kver="$(cd /usr/lib/modules && echo *)" \
 # subpackages, so fail the build if any is missing rather than shipping an image with no Wi-Fi.
 RUN rpm -q iwlwifi-mvm-firmware realtek-firmware mt7xxx-firmware >/dev/null \
     && ls /usr/lib/firmware/iwlwifi-so-a0-gf-a0-*.ucode* /usr/lib/firmware/iwlwifi-so-a0-gf-a0.pnvm* >/dev/null
+
+# Developer platform: the tools and units the docs promise must exist (see docs/adr/0010-developer-platform.md).
+RUN mise --version >/dev/null \
+    && rpm -q git gh git-lfs git-delta difftastic mkcert nss-tools podman-docker podman-compose gcr >/dev/null \
+    && test -e /usr/lib/systemd/user/gcr-ssh-agent.socket \
+    && test -e /usr/lib/systemd/user/podman.socket \
+    && test "$(systemctl --global is-enabled gcr-ssh-agent.socket podman.socket | sort -u)" = enabled
 
 RUN bootc container lint

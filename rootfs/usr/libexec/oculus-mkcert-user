@@ -1,0 +1,35 @@
+#!/bin/sh
+# Oculus Desktop: per-user part of the local HTTPS setup (oculus-mkcert-user.service, once per user).
+#  - trust the machine CA in the user's NSS database (~/.pki/nssdb, used by Chrome-style and NSS apps)
+#  - for administrators (readable CA key): pre-generate a cert for localhost and *.localhost
+# Never prompts and never fails the login.
+CA=/var/lib/oculus/mkcert
+state="${XDG_DATA_HOME:-$HOME/.local/share}/oculus"
+marker="$state/mkcert-user-done"
+[ -e "$CA/rootCA.pem" ] || { echo "no machine CA yet (oculus-mkcert-ca.service), will retry next login" >&2; exit 1; }
+command -v mkcert >/dev/null 2>&1 || exit 1
+mkdir -p "$state"
+
+if command -v certutil >/dev/null 2>&1; then
+    nssdb="$HOME/.pki/nssdb"
+    if [ ! -e "$nssdb/cert9.db" ]; then
+        mkdir -p "$nssdb"
+        certutil -N --empty-password -d "sql:$nssdb" >/dev/null 2>&1 || true
+    fi
+    # Only the public certificate is given to mkcert here, so this also works for users who cannot read the key.
+    tmp=$(mktemp -d) || exit 1
+    cp "$CA/rootCA.pem" "$tmp/rootCA.pem"
+    CAROOT="$tmp" TRUST_STORES=nss mkcert -install >/dev/null 2>&1 || echo "NSS trust failed (non-fatal)" >&2
+    rm -rf "$tmp"
+fi
+
+if [ -r "$CA/rootCA-key.pem" ]; then
+    dir="${XDG_DATA_HOME:-$HOME/.local/share}/mkcert"
+    mkdir -p "$dir"
+    if [ ! -e "$dir/localhost+wildcard.pem" ]; then
+        CAROOT="$CA" mkcert -cert-file "$dir/localhost+wildcard.pem" -key-file "$dir/localhost+wildcard-key.pem" \
+            localhost "*.localhost" 127.0.0.1 ::1 >/dev/null 2>&1 || echo "wildcard certificate failed (non-fatal)" >&2
+    fi
+fi
+: > "$marker"
+exit 0

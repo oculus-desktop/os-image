@@ -1,0 +1,27 @@
+#!/bin/sh
+# Oculus Desktop: create the machine's local development CA (mkcert) and trust it system-wide. Runs as root at boot
+# (oculus-mkcert-ca.service) only while no CA exists, so there is never a prompt. The CA is generated on this machine
+# (never shipped in the image). Its key is readable by group wheel so administrators can run `mkcert api.localhost`
+# (CAROOT=/var/lib/oculus/mkcert, set in /etc/environment.d/50-oculus-mkcert.conf); everyone else only trusts it.
+# Usage: oculus-mkcert-ca [--rotate]
+set -eu
+CAROOT=/var/lib/oculus/mkcert
+export CAROOT
+[ "$(id -u)" -eq 0 ] || { echo "oculus-mkcert-ca must run as root" >&2; exit 1; }
+command -v mkcert >/dev/null 2>&1 || { echo "mkcert is not installed" >&2; exit 1; }
+
+if [ "${1:-}" = "--rotate" ]; then
+    TRUST_STORES=system mkcert -uninstall >/dev/null 2>&1 || true
+    rm -rf "$CAROOT"
+fi
+
+mkdir -p "$CAROOT"
+chmod 0755 "$CAROOT"
+# system store only (the CA is for every user; per-user NSS databases are handled by oculus-mkcert-user.service)
+TRUST_STORES=system mkcert -install
+chmod 0644 "$CAROOT/rootCA.pem"
+if [ -e "$CAROOT/rootCA-key.pem" ]; then
+    chgrp wheel "$CAROOT/rootCA-key.pem" 2>/dev/null || true
+    chmod 0640 "$CAROOT/rootCA-key.pem"
+fi
+echo "oculus-mkcert-ca: local development CA installed in $CAROOT"

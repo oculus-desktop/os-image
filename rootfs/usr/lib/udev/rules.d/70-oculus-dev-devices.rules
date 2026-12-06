@@ -1,0 +1,6 @@
+# Oculus Desktop: dev hardware available to the logged-in user (uaccess) without extra groups.
+# FIDO2/U2F keys (ssh-keygen -t ed25519-sk) and /dev/kvm are already handled by systemd and Fedora's default rules.
+# Android debug bridge interface (any vendor)
+SUBSYSTEM=="usb", ENV{ID_USB_INTERFACES}=="*:ff4201:*", TAG+="uaccess"
+# USB serial adapters and dev boards (CDC-ACM, FTDI, CP210x, CH340)
+SUBSYSTEM=="tty", ENV{ID_BUS}=="usb", TAG+="uaccess"

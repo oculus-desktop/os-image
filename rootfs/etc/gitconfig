@@ -1,0 +1,22 @@
+# Oculus Desktop system-wide git defaults (helpers only: no identity, no branch naming policy).
+# Users override anything in ~/.gitconfig. See docs/adr/0010-developer-platform.md.
+[credential]
+	# Secret Service (oo7) instead of plain-text storage
+	helper = oo7
+[core]
+	pager = delta
+[interactive]
+	diffFilter = delta --color-only
+[delta]
+	navigate = true
+	line-numbers = true
+[merge]
+	conflictstyle = zdiff3
+[alias]
+	# structural diff: `git dft` (difftastic)
+	dft = -c diff.external=difft diff
+[filter "lfs"]
+	clean = git-lfs clean -- %f
+	smudge = git-lfs smudge -- %f
+	process = git-lfs filter-process
+	required = true

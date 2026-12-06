@@ -1,0 +1,11 @@
+[Unit]
+Description=Trust the local development CA for this user and create a localhost certificate
+ConditionPathExists=!%h/.local/share/oculus/mkcert-user-done
+ConditionPathExists=/var/lib/oculus/mkcert/rootCA.pem
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/oculus-mkcert-user
+
+[Install]
+WantedBy=default.target

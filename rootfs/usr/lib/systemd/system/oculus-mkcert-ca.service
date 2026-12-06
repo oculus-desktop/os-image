@@ -1,0 +1,14 @@
+[Unit]
+Description=Create and trust the local development CA (mkcert)
+Documentation=file:///usr/share/doc/oculus/adr/0010-developer-platform.md
+ConditionPathExists=!/var/lib/oculus/mkcert/rootCA.pem
+After=local-fs.target
+Before=multi-user.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/oculus-mkcert-ca
+
+[Install]
+WantedBy=multi-user.target

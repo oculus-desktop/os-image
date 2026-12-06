@@ -53,3 +53,16 @@ oculus-settings-useraccounts
 oculus-settings-wacom
 # Fedora defaults we rely on: swap is zram (no swap partition, see oculus-installer BootcBackend).
 zram-generator-defaults
+# Developer platform (docs/adr/0010-developer-platform.md)
+git
+git-lfs
+gh
+git-delta
+difftastic
+git-credential-oo7
+gcr
+mkcert
+nss-tools
+podman-docker
+podman-compose
+mise
