@@ -1,0 +1,77 @@
+#!/bin/bash
+# Static checks for the developer platform (docs/adr/0010-developer-platform.md). Usage: test-dev-tooling.sh
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+root="$here/../rootfs"
+cf="$here/../Containerfile"
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+# Packages named in the Containerfile
+for p in git git-lfs gh git-delta difftastic git-credential-oo7 gcr mkcert nss-tools podman-docker podman-compose mise \
+         ripgrep fd-find bat eza fzf zoxide tmux direnv yq btop just libfido2 pcsc-lite yubikey-manager android-tools; do
+    grep -qE "(^|[[:space:]])$p([[:space:]\\]|$)" "$cf" || fail "$p is not installed by the Containerfile"
+done
+grep -q 'jdxcode/mise' "$cf" || fail "mise COPR repo missing"
+grep -q 'rm -f /etc/yum.repos.d/copr-jdxcode-mise.repo' "$cf" || fail "mise repo file must not stay in the image"
+
+# Presets
+u="$root/usr/lib/systemd/user-preset/80-oculus.preset"
+s="$root/usr/lib/systemd/system-preset/80-oculus.preset"
+for unit in gcr-ssh-agent.socket podman.socket oculus-mkcert-user.service; do grep -qx "enable $unit" "$u" || fail "user preset lacks $unit"; done
+for unit in oculus-mkcert-ca.service pcscd.socket; do grep -qx "enable $unit" "$s" || fail "system preset lacks $unit"; done
+for f in usr/lib/systemd/system/oculus-mkcert-ca.service usr/lib/systemd/user/oculus-mkcert-user.service; do [ -s "$root/$f" ] || fail "$f missing"; done
+
+# environment.d files: KEY=value lines only
+for f in "$root"/etc/environment.d/*.conf; do
+    bad=$(grep -vE '^\s*(#|$)|^[A-Z_][A-Z0-9_]*=.+$' "$f" || true)
+    [ -z "$bad" ] || fail "$f has malformed lines: $bad"
+done
+grep -q 'SSH_AUTH_SOCK=.*/gcr/ssh' "$root/etc/environment.d/50-oculus-ssh.conf" || fail "SSH_AUTH_SOCK must point at the gcr agent socket"
+grep -q 'DOCKER_HOST=unix://.*/podman/podman.sock' "$root/etc/environment.d/50-oculus-containers.conf" || fail "DOCKER_HOST must point at the user podman socket"
+
+# Scripts parse
+for f in usr/libexec/oculus-mkcert-ca usr/libexec/oculus-mkcert-user usr/bin/oculus-dev usr/bin/oculus-toolbox-enter; do
+    bash -n "$root/$f" || fail "$f has a syntax error"
+    [ -x "$root/$f" ] || fail "$f is not executable"
+done
+for f in etc/profile.d/oculus-mise.sh etc/profile.d/oculus-dev-shell.sh; do bash -n "$root/$f" || fail "$f has a syntax error"; done
+
+# mise forwarding list: well formed, unique commands
+list="$root/usr/share/oculus/mise-tools.list"
+bad=$(grep -vE '^\s*(#|$)|^[A-Za-z0-9._+-]+ [a-z0-9._-]+$' "$list" || true)
+[ -z "$bad" ] || fail "mise-tools.list malformed: $bad"
+dups=$(grep -vE '^\s*(#|$)' "$list" | awk '{print $1}' | sort | uniq -d)
+[ -z "$dups" ] || fail "mise-tools.list duplicate commands: $dups"
+[ "$(grep -vcE '^\s*(#|$)' "$list")" -ge 30 ] || fail "mise-tools.list should list about 30 commands"
+grep -q '^dotnet dotnet$' "$list" || fail "dotnet must be forwarded to mise"
+# Optional: every tool exists in mise's registry
+if command -v mise >/dev/null 2>&1; then
+    for t in $(grep -vE '^\s*(#|$)' "$list" | awk '{print $2}' | sort -u); do
+        mise registry "$t" >/dev/null 2>&1 || fail "mise has no registry entry for $t"
+    done
+else
+    echo "skip registry check (no mise)"
+fi
+
+# The command_not_found handler forwards known commands and leaves unknown ones alone (stub mise)
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+cat > "$tmp/mise" <<'STUB'
+#!/bin/sh
+case "$1" in
+    current) exit 0 ;;
+    activate) exit 0 ;;
+    x) shift; echo "mise-x $*"; exit 0 ;;
+esac
+STUB
+chmod +x "$tmp/mise"
+out=$(PATH="$tmp:$PATH" bash --norc -i -c ". '$root/etc/profile.d/oculus-mise.sh'; _oculus_mise_tool_for() { awk -v c=\"\$1\" '\$1 !~ /^#/ && \$1 == c { print \$2; exit }' '$list'; }; npm --version" 2>&1 | tail -1)
+[ "$out" = "mise-x node@latest -- npm --version" ] || fail "npm was not forwarded to mise (got: $out)"
+out=$(PATH="$tmp:$PATH" bash --norc -i -c ". '$root/etc/profile.d/oculus-mise.sh'; _oculus_mise_tool_for() { awk -v c=\"\$1\" '\$1 !~ /^#/ && \$1 == c { print \$2; exit }' '$list'; }; definitely-not-a-command" 2>&1 | tail -1 || true)
+case "$out" in *"definitely-not-a-command"*"not found"*) ;; *) fail "unknown command should still be 'not found' (got: $out)" ;; esac
+
+# oculus-dev: help works and rejects unknown commands
+bash "$root/usr/bin/oculus-dev" help | grep -q doctor || fail "oculus-dev help"
+! bash "$root/usr/bin/oculus-dev" bogus 2>/dev/null || fail "oculus-dev must reject unknown commands"
+
+"$here/test-default-packages.sh" >/dev/null || fail "test-default-packages.sh"
+echo PASS

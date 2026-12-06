@@ -21,7 +21,7 @@ The image is built in tiers ordered by how often their inputs change, so an Ocul
 rootfs/etc/modules-load.d/ntsync.conf          load ntsync at boot
 rootfs/etc/dconf/db/local.d/00-oculus-defaults Pantheon + Epiphany defaults, default wallpaper
 rootfs/etc/plymouth/plymouthd.conf             Theme=oculus (theme ships in oculus-plymouth-theme)
-rootfs/usr/lib/systemd/system-preset/80-oculus.preset  greetd, homed, stratisd, podman.socket
+rootfs/usr/lib/systemd/system-preset/80-oculus.preset  greetd, homed, stratisd, podman.socket, oculus-mkcert-ca
 rootfs/usr/libexec/oculus-greetd-config        greetd start: greeter, or first-boot setup while no user exists
 ```
 
@@ -59,6 +59,13 @@ never installs packages: it switches between locales that exist in the image (vi
 `Containerfile` (`en de fr es it pt nl pl ru uk tr sv ja ko zh ar he hi`). To offer another language,
 add its `glibc-langpack-<lang>` there, or install `glibc-all-langpacks` to offer everything. See
 `oculus-settings-locale/docs/FEDORA.md` for details.
+
+## Developer platform
+See [ADR 0010](../docs/adr/0010-developer-platform.md). In short: git/gh/delta/difftastic and everyday CLI tools in tier 1; `mise`
+(COPR, newest at every build) in tier 2 with a `command_not_found` fallback listed in `rootfs/usr/share/oculus/mise-tools.list`;
+`gcr-ssh-agent` + oo7 for SSH keys and commit signing; one machine-wide mkcert CA (`oculus-mkcert-ca.service`) for
+`https://*.localhost`; user `podman.socket` with `DOCKER_HOST`/Testcontainers variables in `rootfs/etc/environment.d/`;
+`oculus-dev doctor` checks all of it. Test: `tests/test-dev-tooling.sh`.
 
 ## System services behind the settings panels
 
