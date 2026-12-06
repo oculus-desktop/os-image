@@ -162,7 +162,8 @@ RUN dnf -y install \
 # qemu-system-aarch64-core + edk2-aarch64 run arm64 VMs; qemu-user-static-aarch64 registers binfmt handlers so podman can
 # run and build arm64 containers. /dev/kvm is world-accessible (Fedora's default udev rule). `oculus-vm` wraps all of it.
 # rootfs/etc/modules-load.d/ loads vhost_vsock and vhost_net (guest networking and vsock offload).
-RUN dnf -y install qemu-system-x86 qemu-img edk2-ovmf virtiofsd swtpm swtpm-tools passt \
+# qemu-ui-dbus is the D-Bus display (-display dbus) that Oculus Machines embeds with Libmks; qemu-system-x86 does not pull it in.
+RUN dnf -y install qemu-system-x86 qemu-ui-dbus qemu-img edk2-ovmf virtiofsd swtpm swtpm-tools passt \
       qemu-system-aarch64-core edk2-aarch64 qemu-user-static-aarch64 \
     && dnf clean all
 
@@ -170,7 +171,7 @@ RUN dnf -y install qemu-system-x86 qemu-img edk2-ovmf virtiofsd swtpm swtpm-tool
 # credential helper, delta/difftastic are the pager and structural diff (rootfs/etc/gitconfig). gcr provides
 # gcr-ssh-agent (SSH_AUTH_SOCK, passphrases kept in the oo7 keyring). mkcert + nss-tools back the local HTTPS CA
 # (oculus-mkcert-ca.service); podman-docker/podman-compose give the docker CLI and compose on rootless podman
-# (user podman.socket + DOCKER_HOST in rootfs/etc/environment.d). The rest are everyday CLI tools, FIDO/smartcard
+# (user podman.socket + DOCKER_HOST exported by oculus-session-env.service). The rest are everyday CLI tools, FIDO/smartcard
 # support for hardware SSH keys, and adb. mise itself comes from its COPR in the Oculus layer below.
 RUN dnf -y install \
       git git-lfs gh git-delta difftastic git-credential-oo7 openssh-clients gcr libsecret \
@@ -355,8 +356,9 @@ RUN rpm -q iwlwifi-mvm-firmware realtek-firmware mt7xxx-firmware >/dev/null \
 # Developer platform: the tools and units the docs promise must exist (see docs/adr/0010-developer-platform.md).
 RUN mise --version >/dev/null \
     && rpm -q git gh git-lfs git-delta difftastic mkcert nss-tools podman-docker podman-compose gcr >/dev/null \
+    && test -x /usr/libexec/oculus-session-env \
     && test -e /usr/lib/systemd/user/gcr-ssh-agent.socket \
     && test -e /usr/lib/systemd/user/podman.socket \
-    && test "$(systemctl --global is-enabled gcr-ssh-agent.socket podman.socket | sort -u)" = enabled
+    && test "$(systemctl --global is-enabled gcr-ssh-agent.socket podman.socket oculus-session-env.service | sort -u)" = enabled
 
 RUN bootc container lint

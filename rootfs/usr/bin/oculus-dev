@@ -23,10 +23,14 @@ warn() { printf '  \033[33mwarn\033[0m  %s\n' "$*"; }
 doctor() {
     echo "Containers"
     if systemctl --user is-active --quiet podman.socket; then ok "podman.socket (user) is active"; else bad "user podman.socket is not active" "systemctl --user enable --now podman.socket"; fi
-    case "${DOCKER_HOST:-}" in unix://*/podman/podman.sock) ok "DOCKER_HOST=$DOCKER_HOST" ;; *) bad "DOCKER_HOST is not set to the podman socket" "log out and in again (set by /etc/environment.d/50-oculus-containers.conf)" ;; esac
+    case "${DOCKER_HOST:-}" in
+        *'${'*) bad "DOCKER_HOST is not expanded ($DOCKER_HOST)" "systemctl --user start oculus-session-env.service, then open a new terminal" ;;
+        unix://*/podman/podman.sock) ok "DOCKER_HOST=$DOCKER_HOST" ;;
+        *) bad "DOCKER_HOST is not set to the podman socket" "systemctl --user start oculus-session-env.service, then open a new terminal" ;;
+    esac
     if docker version >/dev/null 2>&1; then ok "docker CLI reaches podman"; else bad "docker CLI cannot reach the podman API" "check: docker version"; fi
     echo "SSH agent and keyring"
-    if [ -S "${SSH_AUTH_SOCK:-}" ]; then ok "SSH_AUTH_SOCK=$SSH_AUTH_SOCK"; else bad "SSH_AUTH_SOCK is not a socket" "systemctl --user enable --now gcr-ssh-agent.socket; log out and in"; fi
+    if [ -S "${SSH_AUTH_SOCK:-}" ]; then ok "SSH_AUTH_SOCK=$SSH_AUTH_SOCK"; else bad "SSH_AUTH_SOCK is not a socket (${SSH_AUTH_SOCK:-unset})" "systemctl --user start oculus-session-env.service gcr-ssh-agent.socket, then open a new terminal"; fi
     ssh-add -l >/dev/null 2>&1; rc=$?
     if [ $rc -eq 0 ]; then ok "ssh agent has keys loaded"; elif [ $rc -eq 1 ]; then warn "ssh agent is running with no keys yet (keys in ~/.ssh load on first use)"; else bad "cannot talk to the ssh agent" "systemctl --user restart gcr-ssh-agent.service"; fi
     if systemctl --user is-active --quiet oo7-daemon.service; then ok "oo7 keyring daemon is active"; else bad "oo7-daemon is not running" "systemctl --user start oo7-daemon.service"; fi

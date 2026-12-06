@@ -1,0 +1,16 @@
+#!/bin/bash
+# Oculus Desktop: read the Windows OEM licensing table (ACPI MSDM) for Oculus Machines.
+#   oculus-msdm status   exit 0 when the firmware has an MSDM table (no privileges needed)
+#   oculus-msdm dump     print the table as base64 on stdout (root; run through pkexec, see
+#                        share/polkit-1/actions/com.oculusdesktop.machines.policy)
+# It never writes files: the caller stores the table in the user's own machine directory.
+set -u
+table=/sys/firmware/acpi/tables/MSDM
+case ${1:-} in
+    status) [ -e "$table" ] ;;
+    dump)
+        [ -r "$table" ] || { echo "oculus-msdm: cannot read $table (need root, or no MSDM table)" >&2; exit 1; }
+        base64 -w0 "$table"
+        ;;
+    *) echo "usage: oculus-msdm status|dump" >&2; exit 2 ;;
+esac

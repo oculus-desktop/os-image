@@ -1,0 +1,76 @@
+#!/bin/bash
+# Oculus Desktop: host-side supervisor for the Oculus Machines Flatpak (com.oculusdesktop.machines).
+#   oculus-machines-run start <machine-dir>   start dbus-daemon, swtpm, virtiofsd and QEMU from <dir>/run/*.args
+#   oculus-machines-run stop <machine-dir>    stop them
+#   oculus-machines-run status <machine-dir>  exit 0 when QEMU is running
+#   oculus-machines-run init <machine-dir> <disk-GiB> <vars-template>  create disk.qcow2 and OVMF_VARS.fd
+# The Flatpak reaches this through flatpak-spawn --host. To keep that from being a general
+# "run anything" door it only (a) accepts directories under the machines root and (b) runs
+# the allow-listed binaries below. QEMU arguments themselves are not filtered: the app is
+# trusted with the VM definition, this only narrows what it can execute.
+set -u
+root=${OCULUS_MACHINES_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/oculus/machines}
+die() { echo "oculus-machines-run: $*" >&2; exit 1; }
+
+verb=${1:-}; dir=${2:-}
+[ -n "$verb" ] && [ -n "$dir" ] || die "usage: oculus-machines-run start|stop|status|init <machine-dir>"
+mkdir -p -- "$root"
+rootr=$(readlink -f -- "$root") || die "machines root missing: $root"
+dir=$(readlink -m -- "$dir")
+case $dir in "$rootr"/*) ;; *) die "not inside $rootr: $dir" ;; esac
+[ "$verb" = init ] && mkdir -p -- "$dir"
+[ -d "$dir" ] || die "no such machine: $dir"
+run=$dir/run
+
+allowed() {
+    case $1 in
+        qemu-system-x86_64|qemu-system-aarch64|swtpm|dbus-daemon|/usr/libexec/virtiofsd) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+alive() { [ -f "$run/$1.pid" ] && kill -0 "$(cat "$run/$1.pid")" 2>/dev/null; }
+
+# launch <name>: run <dir>/run/<name>.args as a detached process, remember its pid
+launch() {
+    local name=$1 args=()
+    [ -f "$run/$name.args" ] || return 0
+    mapfile -d '' -t args < "$run/$name.args"
+    [ "${#args[@]}" -gt 0 ] || die "empty $name.args"
+    allowed "${args[0]}" || die "binary not allowed: ${args[0]}"
+    # A backgrounded job is not a process-group leader, so setsid execs in place and $! is the real pid.
+    setsid "${args[@]}" >"$run/$name.log" 2>&1 < /dev/null &
+    echo $! > "$run/$name.pid"
+    disown
+    sleep 0.3
+    alive "$name" || die "$name did not start (see $run/$name.log)"
+}
+
+wait_socket() { for _ in $(seq 50); do [ -S "$1" ] && return 0; sleep 0.1; done; die "timed out waiting for $1"; }
+
+case $verb in
+    start)
+        alive qemu && die "already running"
+        [ -f "$run/qemu.args" ] || die "missing $run/qemu.args"
+        rm -f "$dir"/*.sock
+        if [ -f "$run/dbus.args" ]; then launch dbus; wait_socket "$dir/bus.sock"; fi
+        if [ -f "$run/swtpm.args" ]; then launch swtpm; wait_socket "$dir/swtpm.sock"; fi
+        if [ -f "$run/virtiofsd.args" ]; then launch virtiofsd; wait_socket "$dir/virtiofsd.sock"; fi
+        launch qemu
+        ;;
+    stop)
+        for name in qemu virtiofsd swtpm dbus; do
+            if alive "$name"; then kill "$(cat "$run/$name.pid")" 2>/dev/null; fi
+            rm -f "$run/$name.pid"
+        done
+        ;;
+    status) alive qemu ;;
+    init)
+        size=${3:-}; tpl=$(readlink -f -- "${4:-}") || die "bad template"
+        [[ $size =~ ^[0-9]+$ ]] || die "disk size must be whole GiB"
+        case $tpl in /usr/share/edk2/*) ;; *) die "firmware template must be under /usr/share/edk2" ;; esac
+        [ -e "$dir/disk.qcow2" ] || qemu-img create -f qcow2 "$dir/disk.qcow2" "${size}G" >/dev/null || die "qemu-img failed"
+        [ -e "$dir/OVMF_VARS.fd" ] || cp -- "$tpl" "$dir/OVMF_VARS.fd" || die "cannot copy firmware vars"
+        ;;
+    *) die "unknown verb: $verb" ;;
+esac

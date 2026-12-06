@@ -1,0 +1,13 @@
+[Unit]
+Description=Export the SSH agent and container socket paths to the session
+Documentation=file:///usr/libexec/oculus-session-env
+# Before anything in the graphical session starts, so its programs inherit the variables
+Before=graphical-session-pre.target gcr-ssh-agent.socket
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/oculus-session-env
+
+[Install]
+WantedBy=default.target

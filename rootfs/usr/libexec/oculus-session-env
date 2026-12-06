@@ -1,0 +1,15 @@
+#!/bin/sh
+# Export the per-user socket paths into the systemd user manager, so every app started in the session (terminals,
+# editors, IDEs) sees them:
+#   SSH_AUTH_SOCK                            gcr-ssh-agent, passphrases kept in the oo7 keyring
+#   DOCKER_HOST, TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE   the rootless podman API socket
+#
+# Why a service and not /etc/environment.d: environment.d expands ${XDG_RUNTIME_DIR} before the user manager has that
+# variable, so the files would hand every program the literal text "${XDG_RUNTIME_DIR}/gcr/ssh". Run again after a
+# `systemctl --user daemon-reload` is not needed: set-environment values survive reloads.
+set -eu
+runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+exec systemctl --user set-environment \
+    "SSH_AUTH_SOCK=$runtime/gcr/ssh" \
+    "DOCKER_HOST=unix://$runtime/podman/podman.sock" \
+    "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=$runtime/podman/podman.sock"

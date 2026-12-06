@@ -26,8 +26,13 @@ for f in "$root"/etc/environment.d/*.conf; do
     bad=$(grep -vE '^\s*(#|$)|^[A-Z_][A-Z0-9_]*=.+$' "$f" || true)
     [ -z "$bad" ] || fail "$f has malformed lines: $bad"
 done
-grep -q 'SSH_AUTH_SOCK=.*/gcr/ssh' "$root/etc/environment.d/50-oculus-ssh.conf" || fail "SSH_AUTH_SOCK must point at the gcr agent socket"
-grep -q 'DOCKER_HOST=unix://.*/podman/podman.sock' "$root/etc/environment.d/50-oculus-containers.conf" || fail "DOCKER_HOST must point at the user podman socket"
+# environment.d cannot expand ${XDG_RUNTIME_DIR} (the user manager does not have it yet), so these are exported by a service
+for var in SSH_AUTH_SOCK DOCKER_HOST TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE; do
+    ! grep -rqs "^$var=.*XDG_RUNTIME_DIR" "$root/etc/environment.d" || fail "$var must not be set in environment.d with \${XDG_RUNTIME_DIR}"
+done
+grep -q 'SSH_AUTH_SOCK=\$runtime/gcr/ssh' "$root/usr/libexec/oculus-session-env" || fail "oculus-session-env must export SSH_AUTH_SOCK"
+grep -q 'DOCKER_HOST=unix://\$runtime/podman/podman.sock' "$root/usr/libexec/oculus-session-env" || fail "oculus-session-env must export DOCKER_HOST"
+grep -q '^enable oculus-session-env.service' "$root/usr/lib/systemd/user-preset/80-oculus.preset" || fail "oculus-session-env.service must be enabled in the user preset"
 
 # Scripts parse
 for f in usr/libexec/oculus-mkcert-ca usr/libexec/oculus-mkcert-user usr/bin/oculus-dev usr/bin/oculus-toolbox-enter; do
