@@ -126,8 +126,9 @@ RUN dnf -y install \
 # Backends for the Printers, Sharing, Online Accounts and Wacom panels (runtime Requires of the plugs too).
 # Printers: cups + cups-pk-helper (polkit-gated changes). Sharing: per-user rygel (DLNA). Online Accounts:
 # evolution-data-server sources plus Fedora's gnome-online-accounts for OAuth providers (Google, Microsoft).
+# gvfs-goa mounts GOA Files (OneDrive) in Files and the file chooser.
 RUN dnf -y install \
-      cups cups-pk-helper rygel evolution-data-server gnome-online-accounts gnome-online-accounts-gtk libwacom \
+      cups cups-pk-helper rygel evolution-data-server gnome-online-accounts gnome-online-accounts-gtk gvfs-goa libwacom \
     && dnf clean all
 
 # Wi-Fi, mobile broadband and VPN backends for the Network panel; bluez for Bluetooth; user folders (Music, Videos,
