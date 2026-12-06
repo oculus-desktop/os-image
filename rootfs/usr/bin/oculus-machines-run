@@ -3,7 +3,8 @@
 #   oculus-machines-run start <machine-dir>   start dbus-daemon, swtpm, virtiofsd and QEMU from <dir>/run/*.args
 #   oculus-machines-run stop <machine-dir>    stop them
 #   oculus-machines-run status <machine-dir>  exit 0 when QEMU is running
-#   oculus-machines-run init <machine-dir> <disk-GiB> <vars-template>  create disk.qcow2 and OVMF_VARS.fd
+#   oculus-machines-run init <machine-dir> <disk-GiB> <vars-template> [share-dir]
+#                                             create disk.qcow2 and OVMF_VARS.fd, and the shared folder (inside $HOME)
 # The Flatpak reaches this through flatpak-spawn --host. To keep that from being a general
 # "run anything" door it only (a) accepts directories under the machines root and (b) runs
 # the allow-listed binaries below. QEMU arguments themselves are not filtered: the app is
@@ -71,6 +72,11 @@ case $verb in
         case $tpl in /usr/share/edk2/*) ;; *) die "firmware template must be under /usr/share/edk2" ;; esac
         [ -e "$dir/disk.qcow2" ] || qemu-img create -f qcow2 "$dir/disk.qcow2" "${size}G" >/dev/null || die "qemu-img failed"
         [ -e "$dir/OVMF_VARS.fd" ] || cp -- "$tpl" "$dir/OVMF_VARS.fd" || die "cannot copy firmware vars"
+        if [ -n "${5:-}" ]; then
+            share=$(readlink -m -- "$5")
+            case $share in "$(readlink -f -- "$HOME")"/?*) ;; *) die "shared folder must be inside $HOME: $share" ;; esac
+            mkdir -p -- "$share" || die "cannot create $share"
+        fi
         ;;
     *) die "unknown verb: $verb" ;;
 esac
