@@ -260,7 +260,10 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers \
       oculus-settings-sharing oculus-settings-wacom oculus-monitor oculus-contractor \
       oculus-shortcut-overlay oculus-feedback oculus-release oculus-backgrounds oculus-plymouth-theme \
+      gnome-online-accounts gnome-online-accounts-libs gvfs gvfs-client gvfs-fuse gvfs-goa \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
+# The last line takes Oculus rebuilds of Fedora packages (packages/specs/oculus-gnome-online-accounts and oculus-gvfs: Google
+# Drive in Files and the file chooser) from the same repo; their higher release upgrades the tier 1 Fedora builds.
 
 # mise (polyglot toolchain manager, https://mise.jdx.dev) from its COPR. Installed here, not in tier 1, so the Fedora tier
 # stays Fedora-only. The Oculus layers are rebuilt on every CI run (daily schedule, no build cache), so each build takes
