@@ -73,7 +73,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-monitor oculus-contractor \
-      oculus-shortcut-overlay oculus-feedback oculus-release oculus-backgrounds oculus-plymouth-theme \
+      oculus-shortcut-overlay oculus-feedback oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; [ $rc -eq 0 ] || exit $rc \
     && rpm -qa --qf '%{NAME}\n' | sort -u > /after.txt \
     && comm -13 /before.txt /after.txt | grep -vE '^(oculus-|libghostty-|gpg-pubkey)' > /closure.txt \
@@ -154,7 +154,7 @@ RUN dnf -y install \
     && dnf clean all
 
 RUN dnf -y install \
-      rsms-inter-fonts tumbler jq libnotify flatpak dbus-daemon fwupd greetd greetd-selinux kmscon malcontent malcontent-pam pam_oo7 oo7-daemon oo7-portal oo7-cli stratisd stratis-cli podman toolbox zram-generator-defaults \
+      rsms-inter-fonts tumbler jq libnotify flatpak dbus-daemon fwupd greetd greetd-selinux kmscon malcontent malcontent-pam pam_oo7 oo7-daemon oo7-portal oo7-cli tpm2-tss stratisd stratis-cli podman toolbox zram-generator-defaults \
     && dnf clean all
 
 # Virtual machines: QEMU with KVM, UEFI firmware (edk2-ovmf) and virtiofsd for shared folders. bubblewrap comes with flatpak.
@@ -243,6 +243,7 @@ LABEL org.opencontainers.image.title="Oculus Desktop" \
 # the final image. Local test: --build-arg PANTHEON_REPO_IMAGE=localhost/pantheon-repo
 # Their Fedora dependencies are already in tier 1, so this only installs Oculus RPMs.
 RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
+    --mount=type=bind,source=ci,target=/ci \
     printf '[oculus-pantheon]\nname=Oculus Pantheon (build-time)\nbaseurl=file:///localrepo\nenabled=1\ngpgcheck=0\n' > /etc/yum.repos.d/oculus-pantheon.repo \
     && dnf -y install \
       oculus-gala oculus-wingpanel oculus-dock oculus-greeter oculus-session-settings \
@@ -259,13 +260,15 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-monitor oculus-contractor \
-      oculus-shortcut-overlay oculus-feedback oculus-release oculus-backgrounds oculus-plymouth-theme \
+      oculus-shortcut-overlay oculus-feedback oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
     && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' \
+    && /ci/check-rebuilds.sh oculus-pantheon \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
 # The upgrade takes Oculus rebuilds of Fedora packages (packages/specs/oculus-gnome-online-accounts and oculus-gvfs: Google
 # Drive in Files and the file chooser) from the same repo. They are already installed from Fedora in tier 1, so `install`
 # alone would do nothing; their higher release (4.oculus1) wins the upgrade. gnome-settings-daemon (1.oculus1) is the
 # same: it lets the lid close action apply with an external monitor (packages/specs/oculus-gnome-settings-daemon).
+# ci/check-rebuilds.sh fails the build once Fedora has a newer version than any of our rebuilds, until packages catches up.
 
 # mise (polyglot toolchain manager, https://mise.jdx.dev) from its COPR. Installed here, not in tier 1, so the Fedora tier
 # stays Fedora-only. The Oculus layers are rebuilt on every CI run (daily schedule, no build cache), so each build takes
@@ -296,6 +299,7 @@ COPY rootfs/ /
 RUN mkdir -p /etc/dconf/profile \
     && printf 'user-db:user\nsystem-db:local\n' > /etc/dconf/profile/user \
     && dconf update \
+    && semodule -n -i /usr/share/oculus/selinux/oculus-keyring.cil \
     && authselect create-profile oculus -b local --symlink-meta --symlink-pam \
     && sed -i 's/^hosts:.*/hosts:      files myhostname malcontent {if "with-mdns4":mdns4_minimal [NOTFOUND=return]} resolve [!UNAVAIL=return] dns/' /etc/authselect/custom/oculus/nsswitch.conf \
     && authselect select custom/oculus with-silent-lastlog with-systemd-homed --force \
@@ -373,6 +377,13 @@ RUN mise --version >/dev/null \
     && test -e /usr/lib/systemd/user/gcr-ssh-agent.socket \
     && test -e /usr/lib/systemd/user/podman.socket \
     && test "$(systemctl --global is-enabled gcr-ssh-agent.socket podman.socket oculus-session-env.service | sort -u)" = enabled
+
+# Keyring: the helper must be built against the oo7 version of the installed programs (both read the same files), and the
+# greetd hook needs its SELinux label.
+RUN crate="$(rpm -q --provides oculus-keyring | sed -n 's/^bundled(crate(oo7)) = //p')" && test -n "$crate" \
+    && test "$(rpm -q --qf '%{VERSION}\n' oo7-daemon oo7-portal oo7-cli pam_oo7 git-credential-oo7 | sort -u)" = "$crate" \
+    && test -x /usr/libexec/oculus-keyring && test -x /usr/libexec/oculus-keyring-pam-auth \
+    && matchpathcon -n /usr/libexec/oculus-keyring-pam-auth | grep -q ':xdm_unconfined_exec_t:'
 
 # Tailscale: installed but opt-in (disabled), with the helper, polkit rule and firewalld zone the integration relies on.
 RUN rpm -q tailscale oculus-tailscale >/dev/null \

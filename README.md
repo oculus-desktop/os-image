@@ -79,16 +79,20 @@ See [ADR 0010](../docs/adr/0010-developer-platform.md). In short: git/gh/delta/d
 
 ## greetd integration notes (Fedora 45)
 
-- PAM: `/etc/pam.d/greetd` (user login: system-auth/postlogin, pam_selinux, pam_malcontent, pam_oo7 keyring unlock),
+- PAM: `/etc/pam.d/greetd` (user login: system-auth/postlogin, pam_selinux, pam_malcontent, keyring unlock),
   `greetd-greeter` (greeter session), `pantheon-screenlock` (lock-screen unlock, auth only). `with-systemd-homed`
   is enabled in the authselect profile so every stack gets `pam_systemd_home.so`. `pam_oo7` comes from the `pam_oo7`
   package, `pam_malcontent` from `malcontent-pam`.
+- Keyring (oculus-desktop/oculus-keyring): with a TPM, the `oculus-keyring-pam-auth` hook moves the `login` keyring to a
+  TPM-sealed key at login and `pam_oo7` is skipped for the session; without one, `pam_oo7` unlocks it with the password.
 - logind metadata: greetd puts the greeter's `start_session` env, `XDG_SEAT=seat0`, `XDG_VTNR` and `XDG_SESSION_CLASS`
   (`greeter` for the greeter, `user` otherwise) into the PAM environment before `pam_open_session`
   (greetd 0.10.3 `session/worker.rs`), so `pam_systemd` registers a Wayland graphical session; no seatd.
 - SELinux: `/usr/bin/greetd` is `xdm_exec_t` on Fedora 45 and `greetd-selinux` allows `xdm_t` -> `unconfined_t`;
-  `xdm_t` can read `accountsd_var_lib_t` (AccountsService) and `var_lib_t` (`/var/lib/oculus-greeter`). No custom
-  policy module is needed.
+  `xdm_t` can read `accountsd_var_lib_t` (AccountsService) and `var_lib_t` (`/var/lib/oculus-greeter`). Our own module
+  (`/usr/share/oculus/selinux/oculus-keyring.cil`) labels the keyring auth hook and lets `passwd` talk to homed.
+- Fedora rebuilds: `ci/check-rebuilds.sh` fails the build when Fedora has a newer version of a package that
+  oculus-desktop/packages rebuilds (mutter, gvfs, gnome-online-accounts, gnome-settings-daemon, rust-oo7), until the spec there is updated.
 
 ## First boot and Live ISO
 A fresh install has no user. While `/var/lib/oculus/initial-setup.done` is missing and no regular user exists,
