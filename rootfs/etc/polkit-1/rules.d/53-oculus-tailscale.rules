@@ -1,0 +1,16 @@
+// Oculus Desktop: let active, local administrators turn Tailscale on or off from System Settings and onboarding.
+// Reading the state needs no prompt. Enabling or disabling tailscaled changes a system service, so it asks an
+// administrator to authenticate.
+polkit.addRule(function(action, subject) {
+    if (action.id === "org.freedesktop.policykit.exec" &&
+        action.lookup("program") === "/usr/libexec/oculus-tailscale" &&
+        subject.active && subject.local && subject.isInGroup("wheel")) {
+        var cmd = action.lookup("command_line") || "";
+        if (/^\/usr\/libexec\/oculus-tailscale status$/.test(cmd)) {
+            return polkit.Result.YES;
+        }
+        if (/^\/usr\/libexec\/oculus-tailscale (enable|disable)$/.test(cmd)) {
+            return polkit.Result.AUTH_ADMIN_KEEP;
+        }
+    }
+});

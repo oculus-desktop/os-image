@@ -5,6 +5,8 @@
 #   oculus-machines-run status <machine-dir>  exit 0 when QEMU is running
 #   oculus-machines-run init <machine-dir> <disk-GiB> <vars-template> [share-dir]
 #                                             create disk.qcow2 and OVMF_VARS.fd, and the shared folder (inside $HOME)
+#   oculus-machines-run grow <machine-dir> <disk-GiB>
+#                                             enlarge disk.qcow2 (never shrinks); refused while the machine runs
 # The Flatpak reaches this through flatpak-spawn --host. To keep that from being a general
 # "run anything" door it only (a) accepts directories under the machines root and (b) runs
 # the allow-listed binaries below. QEMU arguments themselves are not filtered: the app is
@@ -14,7 +16,7 @@ root=${OCULUS_MACHINES_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/oculus/machines
 die() { echo "oculus-machines-run: $*" >&2; exit 1; }
 
 verb=${1:-}; dir=${2:-}
-[ -n "$verb" ] && [ -n "$dir" ] || die "usage: oculus-machines-run start|stop|status|init <machine-dir>"
+[ -n "$verb" ] && [ -n "$dir" ] || die "usage: oculus-machines-run start|stop|status|init|grow <machine-dir>"
 mkdir -p -- "$root"
 rootr=$(readlink -f -- "$root") || die "machines root missing: $root"
 dir=$(readlink -m -- "$dir")
@@ -77,6 +79,14 @@ case $verb in
             case $share in "$(readlink -f -- "$HOME")"/?*) ;; *) die "shared folder must be inside $HOME: $share" ;; esac
             mkdir -p -- "$share" || die "cannot create $share"
         fi
+        ;;
+    grow)
+        size=${3:-}
+        [[ $size =~ ^[0-9]+$ ]] || die "disk size must be whole GiB"
+        alive qemu && die "stop the machine before growing its disk"
+        [ -e "$dir/disk.qcow2" ] || die "no disk in $dir"
+        # qemu-img refuses to shrink without --shrink, which is deliberately not passed.
+        qemu-img resize "$dir/disk.qcow2" "${size}G" >/dev/null || die "qemu-img resize failed (disks can only grow)"
         ;;
     *) die "unknown verb: $verb" ;;
 esac

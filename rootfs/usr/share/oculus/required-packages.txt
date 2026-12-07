@@ -68,3 +68,5 @@ podman-docker
 podman-compose
 mise
 steam-devices
+oculus-tailscale
+tailscale

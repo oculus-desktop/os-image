@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>Tailscale</short>
+  <description>Direct WireGuard connections between your devices. Without this port Tailscale still works through relays, only slower.</description>
+  <port protocol="udp" port="41641"/>
+</service>

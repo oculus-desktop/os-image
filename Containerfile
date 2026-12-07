@@ -71,7 +71,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-applications oculus-settings-bluetooth oculus-settings-mouse-touchpad \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
-      oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers \
+      oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-monitor oculus-contractor \
       oculus-shortcut-overlay oculus-feedback oculus-release oculus-backgrounds oculus-plymouth-theme \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; [ $rc -eq 0 ] || exit $rc \
@@ -257,7 +257,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-applications oculus-settings-bluetooth oculus-settings-mouse-touchpad \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
-      oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers \
+      oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-monitor oculus-contractor \
       oculus-shortcut-overlay oculus-feedback oculus-release oculus-backgrounds oculus-plymouth-theme \
     && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs \
@@ -272,6 +272,13 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
 RUN printf '[copr-jdxcode-mise]\nname=mise (COPR jdxcode/mise, build-time)\nbaseurl=https://download.copr.fedorainfracloud.org/results/jdxcode/mise/fedora-$releasever-$basearch/\ngpgcheck=1\ngpgkey=https://download.copr.fedorainfracloud.org/results/jdxcode/mise/pubkey.gpg\nenabled=1\nskip_if_unavailable=0\n' > /etc/yum.repos.d/copr-jdxcode-mise.repo \
     && dnf -y install mise \
     ; rc=$?; rm -f /etc/yum.repos.d/copr-jdxcode-mise.repo; dnf clean all; exit $rc
+
+# Tailscale (https://tailscale.com) from its official repo, same pattern as mise: installed in tier 2 so tier 1 stays Fedora-only,
+# and the repo file is removed in the same RUN. The unit stays disabled: Settings > Network and onboarding turn it on
+# (oculus-tailscale helper), so a machine that never opts in runs no Tailscale daemon.
+RUN printf '[tailscale-stable]\nname=Tailscale stable (build-time)\nbaseurl=https://pkgs.tailscale.com/stable/fedora/$basearch\nenabled=1\ntype=rpm\nrepo_gpgcheck=1\ngpgcheck=1\ngpgkey=https://pkgs.tailscale.com/stable/fedora/repo.gpg\nskip_if_unavailable=0\n' > /etc/yum.repos.d/tailscale.repo \
+    && dnf -y install tailscale \
+    ; rc=$?; rm -f /etc/yum.repos.d/tailscale.repo; dnf clean all; exit $rc
 
 # Oculus is a Pantheon-only desktop: no GNOME session entries and no gnome-shell/gdm (oculus-session-settings
 # no longer requires gnome-session-wayland-session). Keep the guard so a future dependency cannot bring one back.
@@ -365,5 +372,12 @@ RUN mise --version >/dev/null \
     && test -e /usr/lib/systemd/user/gcr-ssh-agent.socket \
     && test -e /usr/lib/systemd/user/podman.socket \
     && test "$(systemctl --global is-enabled gcr-ssh-agent.socket podman.socket oculus-session-env.service | sort -u)" = enabled
+
+# Tailscale: installed but opt-in (disabled), with the helper, polkit rule and firewalld zone the integration relies on.
+RUN rpm -q tailscale oculus-tailscale >/dev/null \
+    && test -e /usr/lib/systemd/system/tailscaled.service \
+    && test -x /usr/libexec/oculus-tailscale \
+    && test -e /usr/lib/firewalld/zones/tailscale.xml \
+    && test "$(systemctl is-enabled tailscaled.service 2>/dev/null || true)" != enabled
 
 RUN bootc container lint

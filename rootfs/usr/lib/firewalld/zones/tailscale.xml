@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<zone target="default">
+  <short>Tailscale</short>
+  <description>Traffic from your tailnet. Devices on it are already authenticated and limited by your Tailscale access rules, so this zone can allow everything (the Firewall page in System Settings switches that).</description>
+  <interface name="tailscale0"/>
+  <service name="ssh"/>
+  <forward/>
+</zone>
