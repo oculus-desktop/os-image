@@ -2,7 +2,7 @@
 # Oculus Desktop: PAM stack for user logins through greetd (the Pantheon greeter).
 # Based on Fedora's /usr/lib/pam.d/greetd. system-auth/postlogin are authselect-generated
 # (profile custom/oculus, feature with-systemd-homed -> pam_systemd_home.so in every stack).
-# pam_selinux is kept: greetd sets PAM_TTY=ttyN correctly (unlike lightdm 1.33).
+# pam_selinux is kept: greetd sets PAM_TTY=ttyN correctly.
 auth       substack    system-auth
 # The Secret Service keyring (oo7). With a TPM it is encrypted with a key sealed to it, which oo7-daemon reads itself;
 # this hook moves a keyring over while the password is at hand (see oculus-desktop/oculus-keyring). Without a TPM,

@@ -15,8 +15,7 @@ vercmp() { rpm --eval "%{lua:print(rpm.vercmp('$1', '$2'))}"; }
 # Our releases are Fedora's plus ".oculusN": compare what is left without it and the dist tag
 base() { sed -E 's/\.fc[0-9]+//; s/\.oculus[0-9]+//' <<<"$1"; }
 
-# lightdm is left over in the published repo from before greetd replaced it; its spec is gone and nothing installs it
-ours="$(query --repo="$repo" | awk '$4 ~ /\.oculus[0-9]+/ && $5 != "lightdm"')"
+ours="$(query --repo="$repo" | awk '$4 ~ /\.oculus[0-9]+/')"
 [ -n "$ours" ] || { echo "check-rebuilds: no rebuilds found in repo $repo" >&2; exit 1; }
 # shellcheck disable=SC2046
 fedora="$(query --disable-repo="$repo" $(awk '{print $1}' <<<"$ours"))"
