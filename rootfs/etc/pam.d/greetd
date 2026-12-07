@@ -4,7 +4,10 @@
 # (profile custom/oculus, feature with-systemd-homed -> pam_systemd_home.so in every stack).
 # pam_selinux is kept: greetd sets PAM_TTY=ttyN correctly (unlike lightdm 1.33).
 auth       substack    system-auth
-# Unlock the user's Secret Service keyring (oo7) with the login password
+# The Secret Service keyring (oo7). With a TPM it is encrypted with a key sealed to it, which oo7-daemon reads itself;
+# this hook moves a keyring over while the password is at hand (see oculus-desktop/oculus-keyring). Without a TPM,
+# pam_oo7 unlocks the keyring with the login password.
+auth       optional    pam_exec.so expose_authtok /usr/libexec/oculus-keyring-pam-auth
 -auth       optional    pam_oo7.so
 auth       include     postlogin
 
@@ -25,6 +28,8 @@ session    required    pam_namespace.so
 # to run a compositor in them (initial_session of the first-boot setup). Must run before pam_systemd (system-auth).
 session    required    pam_env.so conffile=/etc/greetd/pam_env.conf readenv=0
 session    include     system-auth
+# Skip pam_oo7 (the next line only) when the keyring uses the TPM key: oo7-daemon would prefer the password
+session    [success=1 default=ignore] pam_exec.so quiet quiet_log /usr/libexec/oculus-keyring skip-pam-oo7
 -session    optional    pam_oo7.so auto_start
 -session    optional    pam_lastlog2.so silent
 session    include     postlogin

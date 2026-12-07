@@ -60,6 +60,8 @@ jobs:
           tests/test-preinstall-sync.sh
           tests/test-flatpak-preinstall.sh
           tests/test-polkit-admin.sh
+          tests/test-keyring-tpm.sh
+          tests/test-rebuild-guard.sh
 
       # Module-signing key for the NVIDIA kernel modules (Secure Boot / MOK). Not available to pull requests
       # from forks: those build unsigned modules, which is fine for validation but never published.
