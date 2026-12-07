@@ -29,13 +29,8 @@ run() {
   sudo podman run --rm --privileged --security-opt label=disable \
     -v /var/lib/containers:/var/lib/containers -v "$work/out:/out" \
     -v "$AUTHFILE:/auth.json:ro" -e REGISTRY_AUTH_FILE=/auth.json "$img" \
-    bash -c '
-      # Package list for Settings: gzip+base64 "name evr" lines (~30 KB) in an image label, so the updater can show
-      # what changes from the registry config blob alone, without downloading any layer.
-      packages="$(rpm -qa --qf "%{NAME} %{EVR}\n" | sort | gzip -9n | base64 -w0)"
-      exec rpm-ostree compose build-chunked-oci --bootc --format-version=2 --max-layers 128 \
-        --label "org.oculus.packages=$packages" --from "$0" --output oci:/out "$@"
-    ' "$img" "$@"
+    rpm-ostree compose build-chunked-oci --bootc --format-version=2 --max-layers 128 \
+      --from "$img" --output oci:/out "$@"
 }
 if [ -n "$prev" ] && sudo skopeo inspect --authfile "$AUTHFILE" --no-tags --raw "docker://$prev" >/dev/null 2>&1; then
   run --previous-build "docker://$prev"

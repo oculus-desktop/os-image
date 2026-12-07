@@ -156,6 +156,15 @@ jobs:
           else args+=(--build-arg ALLOW_UNSIGNED=1); fi
           podman build "${args[@]}" -t "$IMAGE:ci" .
 
+      # Package list for Settings, so the updater can show what an update changes from the registry config blob alone
+      # (no layer download). gzip+base64 "name evr" lines, ~18 KB. Added as a config-only layer-less build on top, so
+      # layer digests (and therefore update sizes) are unchanged. The tier-1 rechunk must not carry this label.
+      - name: Label the image with its package list
+        run: |
+          list="$(podman run --rm "$IMAGE:ci" rpm -qa --qf '%{NAME} %{EVR}\n' | sort | gzip -9n | base64 -w0)"
+          printf 'FROM %s\nARG PACKAGES\nLABEL org.oculus.packages=$PACKAGES\n' "$IMAGE:ci" \
+            | podman build --timestamp 1 --build-arg "PACKAGES=$list" -t "$IMAGE:ci" -f - "$(mktemp -d)"
+
       - name: bootc container lint
         run: podman run --rm "$IMAGE:ci" bootc container lint
 
