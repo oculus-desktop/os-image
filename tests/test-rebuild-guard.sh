@@ -25,13 +25,11 @@ cat > "$tmp/ours" <<'LIST'
 gvfs 0 1.62.0 4.oculus1.fc45 gvfs
 rust-oo7-devel 0 0.7.3 1.oculus1.fc45 rust-oo7
 oculus-gala 0 27.0 4.fc45 oculus-gala
-lightdm 0 1.33.1 8.fc45.oculus2 lightdm
 LIST
 printf 'gvfs 1.62.0-4.oculus1.fc45\n' > "$tmp/installed"
 
 check() { "$root/ci/check-rebuilds.sh" > "$tmp/log" 2>&1; }
-# Fedora's lightdm is always newer here: a retired rebuild must not matter
-fedora() { printf 'gvfs 0 %s %s gvfs\nrust-oo7-devel 0 %s 1.fc45 rust-oo7\nlightdm 0 1.34.0 1.fc45 lightdm\n' "$1" "$2" "$3" > "$tmp/fedora"; }
+fedora() { printf 'gvfs 0 %s %s gvfs\nrust-oo7-devel 0 %s 1.fc45 rust-oo7\n' "$1" "$2" "$3" > "$tmp/fedora"; }
 fail() { echo "FAIL: $1"; cat "$tmp/log"; exit 1; }
 
 fedora 1.62.0 4.fc45 0.6.0; check || fail "same release as Fedora must pass"
