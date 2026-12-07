@@ -72,7 +72,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers \
-      oculus-settings-sharing oculus-settings-wacom oculus-monitor oculus-contractor \
+      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-monitor oculus-contractor \
       oculus-shortcut-overlay oculus-feedback oculus-release oculus-backgrounds oculus-plymouth-theme \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; [ $rc -eq 0 ] || exit $rc \
     && rpm -qa --qf '%{NAME}\n' | sort -u > /after.txt \
@@ -258,7 +258,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers \
-      oculus-settings-sharing oculus-settings-wacom oculus-monitor oculus-contractor \
+      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-monitor oculus-contractor \
       oculus-shortcut-overlay oculus-feedback oculus-release oculus-backgrounds oculus-plymouth-theme \
     && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
