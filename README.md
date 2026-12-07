@@ -90,7 +90,8 @@ See [ADR 0010](../docs/adr/0010-developer-platform.md). In short: git/gh/delta/d
   (greetd 0.10.3 `session/worker.rs`), so `pam_systemd` registers a Wayland graphical session; no seatd.
 - SELinux: `/usr/bin/greetd` is `xdm_exec_t` on Fedora 45 and `greetd-selinux` allows `xdm_t` -> `unconfined_t`;
   `xdm_t` can read `accountsd_var_lib_t` (AccountsService) and `var_lib_t` (`/var/lib/oculus-greeter`). Our own module
-  (`/usr/share/oculus/selinux/oculus-keyring.cil`) labels the keyring auth hook and lets `passwd` talk to homed.
+  (`/usr/share/oculus/selinux/oculus-keyring.cil`) labels the keyring auth hook, lets `passwd` talk to homed, and lets
+  `accounts-daemon` save homed users' preferences.
 - Fedora rebuilds: `ci/check-rebuilds.sh` fails the build when Fedora has a newer version of a package that
   oculus-desktop/packages rebuilds (mutter, gvfs, gnome-online-accounts, gnome-settings-daemon, rust-oo7), until the spec there is updated.
 
