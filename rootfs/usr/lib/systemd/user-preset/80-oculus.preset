@@ -8,6 +8,8 @@ enable oo7-daemon.service
 enable io.elementary.desktop.agent-polkit.service
 enable com.oculusdesktop.settings-daemon.service
 enable io.elementary.bluetooth.service
+# Tailscale integration: receives sent files and pauses the exit node on captive portals. Idle until Tailscale is turned on.
+enable com.oculusdesktop.tailscale.service
 # Housekeeping (Settings > Security & Privacy, onboarding) writes ~/.config/user-tmpfiles.d/*.conf; this timer
 # runs `systemd-tmpfiles --user --clean` daily. Enable it up front so cleanup does not depend on the
 # settings daemon's one-time D-Bus enable call.

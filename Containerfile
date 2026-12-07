@@ -378,6 +378,8 @@ RUN rpm -q tailscale oculus-tailscale >/dev/null \
     && test -e /usr/lib/systemd/system/tailscaled.service \
     && test -x /usr/libexec/oculus-tailscale \
     && test -e /usr/lib/firewalld/zones/tailscale.xml \
-    && test "$(systemctl is-enabled tailscaled.service 2>/dev/null || true)" != enabled
+    && test "$(systemctl is-enabled tailscaled.service 2>/dev/null || true)" != enabled \
+    && grep -qx '\[Service\]' /usr/lib/systemd/user/com.oculusdesktop.tailscale.service \
+    && test "$(systemctl --global is-enabled com.oculusdesktop.tailscale.service)" = enabled
 
 RUN bootc container lint
