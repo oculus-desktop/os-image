@@ -260,11 +260,12 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-monitor oculus-contractor \
       oculus-shortcut-overlay oculus-feedback oculus-release oculus-backgrounds oculus-plymouth-theme \
-    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs \
+    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
 # The upgrade takes Oculus rebuilds of Fedora packages (packages/specs/oculus-gnome-online-accounts and oculus-gvfs: Google
 # Drive in Files and the file chooser) from the same repo. They are already installed from Fedora in tier 1, so `install`
-# alone would do nothing; their higher release (4.oculus1) wins the upgrade.
+# alone would do nothing; their higher release (4.oculus1) wins the upgrade. gnome-settings-daemon (1.oculus1) is the
+# same: it lets the lid close action apply with an external monitor (packages/specs/oculus-gnome-settings-daemon).
 
 # mise (polyglot toolchain manager, https://mise.jdx.dev) from its COPR. Installed here, not in tier 1, so the Fedora tier
 # stays Fedora-only. The Oculus layers are rebuilt on every CI run (daily schedule, no build cache), so each build takes
