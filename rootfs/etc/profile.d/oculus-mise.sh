@@ -1,6 +1,7 @@
 # Oculus Desktop: forward missing developer commands to mise (interactive bash/zsh only).
 # `npm`, `python`, `dotnet`, ... are not installed on the immutable host. If the shell finds no such command, run it
-# through `mise x <tool>` (installing the tool on first use, honouring the project's mise.toml/.tool-versions/global.json).
+# through mise: install the tool on first use and keep it as the user's default, unless the project's
+# mise.toml/.tool-versions/global.json names a version.
 # Real installed tools always win: the handler only runs when the command was not found.
 # Disable with OCULUS_NO_MISE_FALLBACK=1. The command list is /usr/share/oculus/mise-tools.list.
 [ -n "${BASH_VERSION:-}${ZSH_VERSION:-}" ] || return 0
@@ -12,16 +13,18 @@ _oculus_mise_tool_for() {
 }
 
 _oculus_mise_forward() {
-    local cmd=$1 tool spec
+    local cmd=$1 tool
     shift
     tool=$(_oculus_mise_tool_for "$cmd")
     if [ -z "$tool" ] || [ -n "${OCULUS_NO_MISE_FALLBACK:-}" ]; then
         printf '%s: command not found\n' "$cmd" >&2
         return 127
     fi
-    spec=$tool
-    [ -n "$(mise current "$tool" 2>/dev/null)" ] || spec="$tool@latest"
-    mise x "$spec" -- "$cmd" "$@"
+    # With no version named anywhere, make it the default: otherwise the shim mise leaves behind fails next time
+    if [ -z "$(mise current "$tool" 2>/dev/null)" ]; then
+        mise use --global "$tool@latest" >&2 || return
+    fi
+    mise x "$tool" -- "$cmd" "$@"
 }
 
 if [ -n "${BASH_VERSION:-}" ]; then

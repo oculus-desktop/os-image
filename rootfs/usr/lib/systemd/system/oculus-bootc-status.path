@@ -1,0 +1,12 @@
+[Unit]
+Description=Publish bootc status as soon as the deployments change
+ConditionPathExists=/run/ostree-booted
+
+[Path]
+# An update staged by hand (`bootc upgrade`, `bootc switch`, `bootc rollback`) shows up at once, not at the next timer run
+PathChanged=/run/ostree/staged-deployment
+PathChanged=/ostree/deploy
+Unit=oculus-bootc-status.service
+
+[Install]
+WantedBy=paths.target

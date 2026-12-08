@@ -66,14 +66,19 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 cat > "$tmp/mise" <<'STUB'
 #!/bin/sh
 case "$1" in
-    current) exit 0 ;;
+    current) [ -z "${STUB_PINNED:-}" ] || echo 1.0; exit 0 ;;
     activate) exit 0 ;;
+    use) shift; echo "mise-use $*"; exit 0 ;;
     x) shift; echo "mise-x $*"; exit 0 ;;
 esac
 STUB
 chmod +x "$tmp/mise"
 out=$(PATH="$tmp:$PATH" bash --norc -i -c ". '$root/etc/profile.d/oculus-mise.sh'; _oculus_mise_tool_for() { awk -v c=\"\$1\" '\$1 !~ /^#/ && \$1 == c { print \$2; exit }' '$list'; }; npm --version" 2>&1 | tail -1)
-[ "$out" = "mise-x node@latest -- npm --version" ] || fail "npm was not forwarded to mise (got: $out)"
+[ "$out" = "mise-x node -- npm --version" ] || fail "npm was not forwarded to mise (got: $out)"
+# With no version named, the tool is made the default; with one named (a project's), the user's config is left alone
+forward() { PATH="$tmp:$PATH" bash --norc -i -c ". '$root/etc/profile.d/oculus-mise.sh'; _oculus_mise_tool_for() { echo node; }; npm --version" 2>&1; }
+forward | grep -qx 'mise-use --global node@latest' || fail "an unpinned tool must become the default"
+! STUB_PINNED=1 forward | grep -q mise-use || fail "a pinned tool must not change the global config"
 out=$(PATH="$tmp:$PATH" bash --norc -i -c ". '$root/etc/profile.d/oculus-mise.sh'; _oculus_mise_tool_for() { awk -v c=\"\$1\" '\$1 !~ /^#/ && \$1 == c { print \$2; exit }' '$list'; }; definitely-not-a-command" 2>&1 | tail -1 || true)
 case "$out" in *"definitely-not-a-command"*"not found"*) ;; *) fail "unknown command should still be 'not found' (got: $out)" ;; esac
 

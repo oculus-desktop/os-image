@@ -3,6 +3,11 @@ Description=Export the SSH agent and container socket paths to the session
 Documentation=file:///usr/libexec/oculus-session-env
 # Before anything in the graphical session starts, so its programs inherit the variables
 Before=graphical-session-pre.target gcr-ssh-agent.socket
+# No default After=basic.target: sockets.target comes before it, so ordering ahead of a socket would be a loop,
+# and systemd breaks loops by dropping a job (the agent socket, this service, or every socket)
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=shutdown.target
 
 [Service]
 Type=oneshot

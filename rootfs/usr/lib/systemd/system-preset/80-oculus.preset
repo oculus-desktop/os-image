@@ -13,6 +13,7 @@ enable malcontent-webd.service
 enable malcontent-webd-update.service
 enable malcontent-webd-update.timer
 enable oculus-bootc-status.timer
+enable oculus-bootc-status.path
 enable oculus-appstream-refresh.service
 enable oculus-flatpak-seed.service
 enable oculus-flatpak-preinstall.service
