@@ -3,6 +3,7 @@
 #   oculus-dev doctor            check the developer platform (podman socket, ssh agent, keyring, local CA, mise, git)
 #   oculus-dev signers           trust your own SSH key for `git log --show-signature` (also done by setup)
 #   oculus-dev setup             one-time git identity, SSH key, GitHub login and SSH commit signing (interactive)
+#   oculus-dev sdk [options]     install or update the app SDK for this release and Flatpak Builder (-y: don't ask)
 #   oculus-dev up <service...>   start local services (postgres redis mailpit minio) as rootless Quadlet containers
 #   oculus-dev down <service>    stop and remove one
 #   oculus-dev list              services available / running
@@ -101,6 +102,16 @@ setup() {
     echo "Done. Run: oculus-dev doctor"
 }
 
+# Everything needed to build apps for this release (https://oculusdesktop.com/developers/apps/)
+sdk() {
+    local version
+    version=$(. "${OCULUS_OS_RELEASE:-/usr/lib/os-release}" && printf %s "${VERSION_ID:-}")
+    [ -n "$version" ] || { echo "oculus-dev: no VERSION_ID in os-release" >&2; return 1; }
+    flatpak install --system --or-update "$@" oculus \
+        "com.oculusdesktop.Sdk//$version" "com.oculusdesktop.Platform//$version" org.flatpak.Builder//stable || return
+    echo "Ready. Build an app with: flatpak run org.flatpak.Builder --user --install --force-clean build-dir <manifest>"
+}
+
 service_names() { for f in "$TEMPLATES"/*.container; do [ -e "$f" ] && basename "$f" .container; done | grep -v '^caddy$'; }
 
 up() {
@@ -164,12 +175,13 @@ case "${1:-}" in
     doctor) doctor ;;
     setup) setup ;;
     signers) signers ;;
+    sdk) shift; sdk "$@" ;;
     up) shift; up "$@" ;;
     down) shift; down "$@" ;;
     list) list ;;
     proxy) proxy ;;
     route) shift; route "$@" ;;
     vm) shift; exec oculus-vm "$@" ;;
-    -h|--help|help|"") sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+    -h|--help|help|"") sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) echo "oculus-dev: unknown command: $1" >&2; exit 2 ;;
 esac

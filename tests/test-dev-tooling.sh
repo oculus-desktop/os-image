@@ -94,6 +94,18 @@ for _ in 1 2; do HOME=$signers_home GIT_CONFIG_GLOBAL="$signers_home/gitconfig" 
 grep -q '^dev@example.com ssh-ed25519 ' "$signers_home/.ssh/allowed_signers" || fail "oculus-dev signers entry format"
 [ "$(HOME=$signers_home GIT_CONFIG_GLOBAL="$signers_home/gitconfig" git config --global gpg.ssh.allowedSignersFile)" = "$signers_home/.ssh/allowed_signers" ] || fail "oculus-dev signers must set gpg.ssh.allowedSignersFile"
 rm -rf "$signers_home"
+# oculus-dev sdk: one command for the SDK and Platform of this release plus Flatpak Builder (stub flatpak)
+printf 'VERSION_ID=99.0\n' > "$tmp/os-release"
+printf '#!/bin/sh\necho "$*"\n' > "$tmp/flatpak"; chmod +x "$tmp/flatpak"
+out=$(PATH="$tmp:$PATH" OCULUS_OS_RELEASE="$tmp/os-release" bash "$root/usr/bin/oculus-dev" sdk -y) || fail "oculus-dev sdk"
+case "$out" in
+    "install --system --or-update -y oculus com.oculusdesktop.Sdk//99.0 com.oculusdesktop.Platform//99.0 org.flatpak.Builder//stable"*) ;;
+    *) fail "oculus-dev sdk ran: $out" ;;
+esac
+printf '#!/bin/sh\nexit 1\n' > "$tmp/flatpak"
+! PATH="$tmp:$PATH" OCULUS_OS_RELEASE="$tmp/os-release" bash "$root/usr/bin/oculus-dev" sdk >/dev/null 2>&1 || fail "oculus-dev sdk must report a failed install"
+rm -f "$tmp/flatpak"
+bash "$root/usr/bin/oculus-dev" help | grep -q 'oculus-dev vm' || fail "oculus-dev help must list every command"
 ! bash "$root/usr/bin/oculus-dev" bogus 2>/dev/null || fail "oculus-dev must reject unknown commands"
 
 # oculus-vm: create/run build the expected QEMU command line (stub qemu-img, dry run)

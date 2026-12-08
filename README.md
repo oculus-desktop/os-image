@@ -65,7 +65,7 @@ See [ADR 0010](../docs/adr/0010-developer-platform.md). In short: git/gh/delta/d
 (COPR, newest at every build) in tier 2 with a `command_not_found` fallback listed in `rootfs/usr/share/oculus/mise-tools.list`;
 `gcr-ssh-agent` + oo7 for SSH keys and commit signing; one machine-wide mkcert CA (`oculus-mkcert-ca.service`) for
 `https://*.localhost`; user `podman.socket` with `DOCKER_HOST`/Testcontainers variables exported by `oculus-session-env.service`;
-`oculus-dev doctor` checks all of it. Test: `tests/test-dev-tooling.sh`.
+`oculus-dev doctor` checks all of it. `oculus-dev sdk` installs the app SDK and Flatpak Builder from Oculus Apps. Test: `tests/test-dev-tooling.sh`.
 
 ## System services behind the settings panels
 
