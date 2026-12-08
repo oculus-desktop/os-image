@@ -1,0 +1,10 @@
+[Unit]
+Description=Re-check the Flatpak extensions when system apps change
+ConditionPathExists=/run/ostree-booted
+
+[Path]
+# Flatpak touches this after every install and removal; the service does nothing when nothing it needs changed
+PathChanged=/var/lib/flatpak/.changed
+
+[Install]
+WantedBy=paths.target

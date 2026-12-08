@@ -27,6 +27,7 @@ printf '#!/bin/bash\nexit 1\n' > "$work/bin/modinfo"      # no NVIDIA module inf
 chmod +x "$work/bin/"*
 export PATH="$work/bin:$PATH" MOCK_INSTALLED="$work/installed" MOCK_CALLS="$work/calls" MOCK_PUBLISHED="$work/published"
 export OCULUS_EXTENSIONS_LIST="$work/list" OCULUS_PREINSTALL_STATE="$work/state" OCULUS_PCI_DEVICES="$work/pci" OCULUS_NVIDIA_PROC="$work/nvproc"
+export OCULUS_SYSTEM_FLATPAK="$work/system" OCULUS_HOMES="$work/homes"
 printf '# comment\n\next.one\next.two extra\n' > "$OCULUS_EXTENSIONS_LIST"
 printf 'ext.one\tf45\next.two\tf45\norg.fedoraproject.Platform.VAAPI.Intel\tf45\norg.fedoraproject.Platform.VAAPI.nvidia\tf45\n' > "$MOCK_PUBLISHED"
 printf 'org.fedoraproject.Platform.GL.nvidia-620-70-10\tf45\norg.fedoraproject.Platform.GL.nvidia-620-80-1\tf45\n' >> "$MOCK_PUBLISHED"
@@ -76,6 +77,18 @@ echo ext.one > "$MOCK_INSTALLED"; echo ext.two >> "$MOCK_INSTALLED"; echo org.fe
 echo 'NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  620.70.10  Release Build' > "$OCULUS_NVIDIA_PROC"
 reset; "$script" 2>/dev/null || fail "retry once the driver is loaded"
 [ "$(calls)" = "org.fedoraproject.Platform.GL.nvidia-620-70-10//f45 org.fedoraproject.Platform.VAAPI.nvidia//f45 " ] || fail "NVIDIA installed on retry: $(calls)"
+
+# --- Steam installed by a user: Flathub's needs nothing from us, ours needs the 32-bit NVIDIA libraries ---
+printf 'org.fedoraproject.Platform.GL32.nvidia-620-70-10\tf45\n' >> "$MOCK_PUBLISHED"
+steam="$OCULUS_HOMES/someone/.local/share/flatpak/app/com.valvesoftware.Steam/current/active"
+mkdir -p "$steam"
+printf '[Application]\nruntime=org.freedesktop.Platform/x86_64/25.08\n' > "$steam/metadata"
+reset; "$script" 2>/dev/null || fail "Flathub Steam run"
+[ ! -s "$MOCK_CALLS" ] || fail "Flathub's Steam changes nothing: $(cat "$MOCK_CALLS")"
+printf '[Application]\nruntime=com.oculusdesktop.Platform/x86_64/27.0\n' > "$steam/metadata"
+reset; "$script" 2>/dev/null || fail "Oculus Steam run"
+[ "$(calls)" = "org.fedoraproject.Platform.GL32.nvidia-620-70-10//f45 " ] || fail "32-bit NVIDIA for Oculus Steam: $(calls)"
+reset; "$script" 2>/dev/null; [ ! -s "$MOCK_CALLS" ] || fail "32-bit signature stored: $(cat "$MOCK_CALLS")"
 
 # --- the NVIDIA GPU is powered off (oculus-gpu-mode intel): no NVIDIA work, the signature just changes ---
 rm -rf "$work/pci/0000:00:04.0"

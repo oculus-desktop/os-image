@@ -13,6 +13,8 @@
 #     /var/lib/oculus/preinstall/gpu-extensions.sig; the work is repeated only when it changes: a new GPU, a graphics mode
 #     switch (oculus-gpu-mode), or an image update that bumps the NVIDIA driver (existing installs get the new extension
 #     the next time this runs, a daily timer included).
+#     With Steam from the Oculus remote installed (system-wide or by any user), also the 32-bit NVIDIA libraries
+#     (org.fedoraproject.Platform.GL32.nvidia-<version>). A path unit reruns this after system-wide installs.
 #
 # Exits non-zero when an install failed (for example no network yet) so systemd retries the unit. An undeterminable NVIDIA
 # driver version is not a failure: the signature is left unwritten and the next run tries again.
@@ -22,6 +24,8 @@ state=${OCULUS_PREINSTALL_STATE:-/var/lib/oculus/preinstall}
 remote=${OCULUS_REMOTE:-oculus}
 pci=${OCULUS_PCI_DEVICES:-/sys/bus/pci/devices}
 nvidia_proc=${OCULUS_NVIDIA_PROC:-/proc/driver/nvidia/version}
+system_flatpak=${OCULUS_SYSTEM_FLATPAK:-/var/lib/flatpak}
+homes=${OCULUS_HOMES:-/var/home}
 
 mkdir -p "$state"
 status=0
@@ -48,6 +52,16 @@ nvidia_version() {
     case "$v" in [0-9]*.[0-9]*) echo "$v" ;; esac
 }
 
+# Steam built on the Oculus runtime (Flathub's brings its own drivers through freedesktop extensions)
+has_oculus_steam() {
+    local metadata
+    for metadata in "$system_flatpak" "$homes"/*/.local/share/flatpak; do
+        metadata=$metadata/app/com.valvesoftware.Steam/current/active/metadata
+        grep -qs '^runtime=com\.oculusdesktop\.Platform/' "$metadata" && return 0
+    done
+    return 1
+}
+
 vendors=$(gpu_vendors | sort -u)
 has_nvidia=0; has_intel=0; has_amd=0
 grep -qx 0x10de <<<"$vendors" && has_nvidia=1
@@ -56,12 +70,18 @@ grep -qx 0x1002 <<<"$vendors" && has_amd=1
 nv=""
 if [ "$has_nvidia" = 1 ]; then nv=$(nvidia_version); fi
 signature="nvidia=${nv:-none} nvidia-present=$has_nvidia intel=$has_intel amd=$has_amd"
+nv32=0
+if [ "$has_nvidia" = 1 ] && [ -n "$nv" ] && has_oculus_steam; then
+    nv32=1
+    signature+=" nvidia32=1"    # added only when needed, so signatures stored before this stay valid
+fi
 
 wanted_hw=()
 [ "$has_intel" = 1 ] && wanted_hw+=(org.fedoraproject.Platform.VAAPI.Intel)
 if [ "$has_nvidia" = 1 ] && [ -n "$nv" ]; then
     wanted_hw+=("org.fedoraproject.Platform.GL.nvidia-${nv//./-}" org.fedoraproject.Platform.VAAPI.nvidia)
 fi
+[ "$nv32" = 1 ] && wanted_hw+=("org.fedoraproject.Platform.GL32.nvidia-${nv//./-}")
 
 explicit=()
 if [ -r "$list" ]; then
