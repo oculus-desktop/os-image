@@ -59,6 +59,7 @@ jobs:
         run: |
           tests/test-preinstall-sync.sh
           tests/test-flatpak-preinstall.sh
+          tests/test-flatpak-signing.sh
           tests/test-polkit-admin.sh
           tests/test-keyring-tpm.sh
           tests/test-rebuild-guard.sh

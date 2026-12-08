@@ -1,0 +1,13 @@
+#!/bin/bash
+# Make the Oculus Apps remote check signatures. /etc/flatpak/remotes.d/oculus.flatpakrepo does that for a new
+# installation, but a remote that already exists keeps its old, unchecked settings. Safe to run at every boot, which
+# also brings a new key to existing installs.
+set -euo pipefail
+flatpak=${FLATPAK:-flatpak}
+key=${OCULUS_APPS_KEY:-/usr/share/oculus/oculus-apps.gpg}
+url=oci+https://flatpakrepo.oculusdesktop.com
+
+# Only the remote we configured: someone who points "oculus" elsewhere keeps their settings
+"$flatpak" remotes --system --columns=name,url | awk -v url="$url" '$1 == "oculus" && $2 == url { found = 1 } END { exit !found }' || exit 0
+exec "$flatpak" remote-modify --system --gpg-verify --gpg-import="$key" \
+    --signature-lookaside=https://flatpakrepo.oculusdesktop.com/sigs oculus
