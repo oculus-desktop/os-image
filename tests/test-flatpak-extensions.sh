@@ -88,6 +88,16 @@ reset; "$script" 2>/dev/null || fail "Flathub Steam run"
 printf '[Application]\nruntime=com.oculusdesktop.Platform/x86_64/27.0\n' > "$steam/metadata"
 reset; "$script" 2>/dev/null || fail "Oculus Steam run"
 [ "$(calls)" = "org.fedoraproject.Platform.GL32.nvidia-620-70-10//f45 " ] || fail "32-bit NVIDIA for Oculus Steam: $(calls)"
+# Lutris counts like Steam: with it (and no Steam) the 32-bit libraries stay wanted, with Flathub's they are not
+rm -rf "$OCULUS_HOMES/someone/.local/share/flatpak/app/com.valvesoftware.Steam"
+lutris="$OCULUS_HOMES/someone/.local/share/flatpak/app/net.lutris.Lutris/current/active"
+mkdir -p "$lutris"
+printf '[Application]\nruntime=org.freedesktop.Platform/x86_64/25.08\n' > "$lutris/metadata"
+reset; "$script" 2>/dev/null || fail "Flathub Lutris run"
+grep -q nvidia32=1 "$OCULUS_PREINSTALL_STATE/gpu-extensions.sig" && fail "Flathub's Lutris needs no 32-bit libraries from us"
+printf '[Application]\nruntime=com.oculusdesktop.Platform/x86_64/27.0\n' > "$lutris/metadata"
+reset; "$script" 2>/dev/null || fail "Oculus Lutris run"
+grep -q nvidia32=1 "$OCULUS_PREINSTALL_STATE/gpu-extensions.sig" || fail "Oculus Lutris wants the 32-bit NVIDIA libraries"
 reset; "$script" 2>/dev/null; [ ! -s "$MOCK_CALLS" ] || fail "32-bit signature stored: $(cat "$MOCK_CALLS")"
 
 # --- the NVIDIA GPU is powered off (oculus-gpu-mode intel): no NVIDIA work, the signature just changes ---

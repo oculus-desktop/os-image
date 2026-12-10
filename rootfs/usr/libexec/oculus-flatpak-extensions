@@ -13,7 +13,7 @@
 #     /var/lib/oculus/preinstall/gpu-extensions.sig; the work is repeated only when it changes: a new GPU, a graphics mode
 #     switch (oculus-gpu-mode), or an image update that bumps the NVIDIA driver (existing installs get the new extension
 #     the next time this runs, a daily timer included).
-#     With Steam from the Oculus remote installed (system-wide or by any user), also the 32-bit NVIDIA libraries
+#     With Steam or Lutris from the Oculus remote installed (system-wide or by any user), also the 32-bit NVIDIA libraries
 #     (org.fedoraproject.Platform.GL32.nvidia-<version>). A path unit reruns this after system-wide installs.
 #
 # Exits non-zero when an install failed (for example no network yet) so systemd retries the unit. An undeterminable NVIDIA
@@ -52,12 +52,13 @@ nvidia_version() {
     case "$v" in [0-9]*.[0-9]*) echo "$v" ;; esac
 }
 
-# Steam built on the Oculus runtime (Flathub's brings its own drivers through freedesktop extensions)
+# Steam or Lutris built on the Oculus runtime (Flathub's bring their own drivers through freedesktop extensions)
 has_oculus_steam() {
-    local metadata
+    local metadata app
     for metadata in "$system_flatpak" "$homes"/*/.local/share/flatpak; do
-        metadata=$metadata/app/com.valvesoftware.Steam/current/active/metadata
-        grep -qs '^runtime=com\.oculusdesktop\.Platform/' "$metadata" && return 0
+        for app in com.valvesoftware.Steam net.lutris.Lutris; do
+            grep -qs '^runtime=com\.oculusdesktop\.Platform/' "$metadata/app/$app/current/active/metadata" && return 0
+        done
     done
     return 1
 }
