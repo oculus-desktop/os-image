@@ -1,12 +1,16 @@
 #!/bin/bash
-# Pin the image to exactly one kernel. Usage: pin-kernel.sh [KERNEL_VERSION]
-#   KERNEL_VERSION is the /usr/lib/modules name, for example 7.0.4-200.fc45.x86_64.
-#   Empty keeps whatever the base image ships. Either way, exactly one kernel must remain, because the
-#   Containerfile (dracut) and the NVIDIA build locate it with `ls /usr/lib/modules`.
+# Pin the image to exactly one kernel: the one Universal Blue's NVIDIA kmod was built for.
+# Usage: pin-kernel.sh <akmods-rpms-dir> [KERNEL_VERSION]
+#   <akmods-rpms-dir> is /rpms of the akmods-nvidia-open image. The kernel is read from its kmod RPM.
+#   KERNEL_VERSION (the /usr/lib/modules name, for example 7.3.8-300.fc45.x86_64) is optional; when given it must
+#   equal that kernel. Exactly one kernel must remain, because the Containerfile (dracut) and the NVIDIA install
+#   locate it with `ls /usr/lib/modules`.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
-want="${1:-}"
+akmods="${1:?akmods rpms dir}"
+want="$(akmods_kernel "$akmods")"
+[ -z "${2:-}" ] || [ "$2" = "$want" ] || { echo "kernel: KERNEL_VERSION $2 is not the kernel of the NVIDIA akmods ($want)" >&2; exit 1; }
 have="$(cd /usr/lib/modules && echo *)"
 arch="$(uname -m)"
 

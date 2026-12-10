@@ -1,41 +1,37 @@
 # NVIDIA support
 
-Oculus ships NVIDIA's **official open kernel modules** and userspace driver in the image. Nothing is installed at runtime
-(`/usr` is read-only and host package changes are blocked).
+Oculus ships **Universal Blue's prebuilt NVIDIA open kernel modules** (`ghcr.io/ublue-os/akmods-nvidia-open`, built for the
+stock Fedora kernel and signed with their key, which Easy Anti-Cheat accepts) plus the matching userspace RPMs from the same
+image. Nothing is built or installed at runtime (`/usr` is read-only and host package changes are blocked). See ADR 0014.
 
 | File | Purpose |
 | --- | --- |
-| `pin-kernel.sh` | Pins the image to exactly one kernel (`KERNEL_VERSION`); falls back to Koji for kernels no longer in the updates repo. |
-| `build-modules.sh` | `nvidia-build` stage: builds the open modules with DKMS, signs them, wraps them in `oculus-nvidia-kmod.rpm` (provides `nvidia-kmod`). |
-| `install-userspace.sh` | Final stage: installs that RPM and NVIDIA's userspace from the official repo (build-time only). |
-| `lib.sh` | Repo selection: tries `fedora<N>`, then up to 3 earlier releases (NVIDIA lags new Fedora releases). |
-| `latest-nvidia.py`, `ci-select.sh` | CI: newest driver, newest kernel that builds with it, kernel hold-back. |
-| `gen-signing-key.sh` | One-time creation of the Secure Boot module-signing key. |
+| `pin-kernel.sh` | Pins the image to exactly one kernel: the one the kmod RPM was built for; falls back to Koji for kernels no longer in the updates repo. |
+| `install-userspace.sh` | Final stage: installs the kmod and userspace RPMs from the akmods image and checks version, signer and signing key. |
+| `lib.sh` | Reads the kernel from the kmod RPM; Koji fallback for kernel packages. |
+| `ci-select.sh` | CI: resolves the akmods image (by digest), its driver and kernel, and whether Fedora's newest kernel is held back. |
+| `akmods-ublue.der` | Universal Blue's public module-signing certificate (for MOK enrollment). |
+| `oculus-module-signing.der` | The **retired** Oculus certificate, shipped only so `oculus-nvidia-mok` can have it removed from the firmware. |
 
-## Kernel / driver compatibility
+## Kernel / driver
 
-`ci-select.sh` builds the `nvidia-build` target against candidate kernels newest to oldest and publishes with the first one
-that works (the nightly run retries the newest each time). A held-back kernel opens a `kernel-holdback` issue. If no kernel
-builds, CI fails and the previously published image stays `:latest`.
-
-**Module cache.** The compiled modules (`/out` of `nvidia-build`) are cached as a small image
-`ghcr.io/oculus-desktop/os-image-nvidia:<kernel>_<driver>_<signing cert or unsigned>_<scripts hash>_<ISO week>` and pulled instead of
-recompiled when the key matches; the `NVIDIA_MODULES` build arg points the `Containerfile` at it. Changing the kernel, driver,
-signing certificate or `build-modules.sh`/`lib.sh`/`pin-kernel.sh`, or a new ISO week, misses the cache and rebuilds. Pull
-requests never read or write it from forks and fall back to building `nvidia-build` in place. The chosen versions are image labels
-(`org.oculus.kernel.version`, `org.oculus.nvidia.version`) and `/usr/share/oculus/versions.json`. The live ISO reads the
-same labels so it uses the identical kernel.
+The driver version and kernel come from `akmods-nvidia-open:main-<fedora>`. The `NVIDIA_AKMODS` build arg selects the image
+(CI passes it by digest; the default is the moving tag). `KERNEL_VERSION` and `NVIDIA_VERSION` are optional assertions that the
+build fails on when they differ. If Fedora has a newer kernel than the akmods, the image keeps the akmods' kernel and CI
+opens a `kernel-holdback` issue until they catch up. The chosen versions are image labels (`org.oculus.kernel.version`,
+`org.oculus.nvidia.version`) and `/usr/share/oculus/versions.json`. The live ISO reads the same labels so it uses the
+identical kernel.
 
 ## Secure Boot
 
-Modules are signed with a project key. One time: run `gen-signing-key.sh`, commit `oculus-module-signing.der`, store the
-private key as the GitHub secret `MODULE_SIGNING_KEY`, and delete the file. Users enroll the public key once (MOK) through
-System Settings; `oculus-nvidia-mok-check.service` re-checks every boot and when an NVIDIA GPU appears.
+The modules are signed by Universal Blue (`ublue kernel`). Users enroll that public key once (MOK) through System Settings or
+first-run setup, with Universal Blue's published password; `oculus-nvidia-mok-check.service` re-checks every boot and when an
+NVIDIA GPU appears. On machines that enrolled the old Oculus key, the same service queues its removal together with the new key.
 Without enrollment on a Secure Boot machine the NVIDIA module cannot load and `oculus-nvidia-gate` lets nouveau drive the
 display instead.
 
 ## Local builds
 
 ```bash
-podman build --build-arg ALLOW_UNSIGNED=1 -t oculus-os-image .   # unsigned modules: Secure Boot off only
+podman build -t oculus-os-image .   # pulls the newest akmods-nvidia-open:main-<fedora> from ghcr.io
 ```

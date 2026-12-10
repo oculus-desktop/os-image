@@ -4,13 +4,13 @@
 #
 # Fingerprint (label org.oculus.tier1.intent on the published image), what we ask for:
 #   fedora-bootc digest, the tier-1 section of the Containerfile, nvidia/*.sh it uses, kernel, NVIDIA driver and the
-#   signed-module artifact. Names alone never notice a new Fedora version, so when the intent is unchanged the
+#   Universal Blue akmods image digest. Names alone never notice a new Fedora version, so when the intent is unchanged the
 #   published image is also asked what Fedora would change (dnf upgrade --assumeno): any pending transaction rebuilds.
 #
 # Outputs (GITHUB_OUTPUT): tier (image@digest to pass as FEDORA_TIER, empty = build tier 1 inside the final build),
 #                          tier_rebuilt (true|false)
-# Env: IMAGE, CHANNEL (latest|dev), CAN_PUSH (1|""), KERNEL_VERSION, NVIDIA_VERSION, NVIDIA_MODULES (ref, may be empty),
-#      AUTHFILE (registry auth file for rechunk), BASE_DIGEST, KEY_FILE (module signing key, only used when NVIDIA_MODULES is empty), FORCE (1 = always rebuild)
+# Env: IMAGE, CHANNEL (latest|dev), CAN_PUSH (1|""), KERNEL_VERSION, NVIDIA_VERSION, NVIDIA_AKMODS (akmods image@digest),
+#      AUTHFILE (registry auth file for rechunk), BASE_DIGEST, FORCE (1 = always rebuild)
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$here/.."
 . "$here/lib.sh"
@@ -24,8 +24,9 @@ fi
 # Tier-1 section: from the closure probe up to the Flatpak seed stage
 section="$(awk '/^FROM base AS closure-probe/{on=1} /^# Flatpak seed \(sibling/{on=0} on' "$root/Containerfile")"
 [ -n "$section" ] || { echo "cannot find the tier-1 section of the Containerfile" >&2; exit 1; }
-intent="$( { printf '%s\n' "$section" "$BASE_DIGEST" "$KERNEL_VERSION" "$NVIDIA_VERSION" "${NVIDIA_MODULES:-none}"
-             cat "$root/nvidia/pin-kernel.sh" "$root/nvidia/install-userspace.sh" "$root/nvidia/lib.sh"; } | fp)"
+intent="$( { printf '%s\n' "$section" "$BASE_DIGEST" "$KERNEL_VERSION" "$NVIDIA_VERSION" "${NVIDIA_AKMODS:?}"
+             cat "$root/nvidia/pin-kernel.sh" "$root/nvidia/install-userspace.sh" "$root/nvidia/lib.sh" \
+                "$root/nvidia/akmods-ublue.der" "$root/nvidia/oculus-module-signing.der"; } | fp)"
 echo "tier 1 intent fingerprint: $intent" >&2
 
 rebuild=1; reason="no published tier 1"
@@ -50,10 +51,8 @@ fi
 echo "rebuilding tier 1: $reason" >&2
 args=(--pull=always --target fedora-tier
       --build-arg "KERNEL_VERSION=$KERNEL_VERSION" --build-arg "NVIDIA_VERSION=$NVIDIA_VERSION"
+      --build-arg "NVIDIA_AKMODS=$NVIDIA_AKMODS"
       --label "org.oculus.tier1.intent=$intent" --label "org.oculus.base.digest=$BASE_DIGEST")
-if [ -n "${NVIDIA_MODULES:-}" ]; then args+=(--build-arg "NVIDIA_MODULES=$NVIDIA_MODULES")
-elif [ -n "${KEY_FILE:-}" ]; then args+=(--secret "id=module-signing-key,src=$KEY_FILE")
-else args+=(--build-arg ALLOW_UNSIGNED=1); fi
 podman build "${args[@]}" -t "$repo:ci" "$root" >&2
 # Regroup by package and publish, following the published tier: a Fedora update then re-ships only the packages that
 # changed, not whole dnf layers. Only done here, on the days tier 1 rebuilds; Oculus-only builds never pay for it. (Rechunking

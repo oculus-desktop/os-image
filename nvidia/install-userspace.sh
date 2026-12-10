@@ -1,34 +1,56 @@
 #!/bin/bash
-# Final-image step: install the prebuilt, signed kernel modules and NVIDIA's userspace driver stack.
-# Usage: install-userspace.sh /path/to/build-output
+# Final-image step: install Universal Blue's prebuilt, ublue-signed NVIDIA kernel modules and the matching
+# userspace driver stack, all from the akmods-nvidia-open image (no NVIDIA or negativo17 repo needed).
+# Usage: install-userspace.sh /path/to/akmods/rpms     (the image's /rpms)
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
-out="${1:?build output dir}"
+rpms="${1:?akmods rpms dir}"
 kver="$(cd /usr/lib/modules && echo *)"
-[ "$(cat "$out/kernel-version")" = "$kver" ] || { echo "nvidia: modules were built for $(cat "$out/kernel-version"), image kernel is $kver" >&2; exit 1; }
-nv="$(cat "$out/nvidia-version")"
+[ "$(akmods_kernel "$rpms")" = "$kver" ] || { echo "nvidia: akmods were built for $(akmods_kernel "$rpms"), image kernel is $kver" >&2; exit 1; }
 
-nvidia_repo_add
-trap nvidia_repo_remove EXIT
-# nvidia-open is a metapackage that would pull dkms; install its parts instead. Everything is pinned to
-# the exact version the kernel modules were built from. nvidia-settings is left out on purpose: the
-# Displays panel and switcheroo-control cover what Oculus needs.
-dnf -y install --setopt=install_weak_deps=False "$out"/oculus-nvidia-kmod-*.rpm \
-    "nvidia-driver-3:$nv" "nvidia-driver-cuda-libs-3:$nv" "nvidia-driver-cuda-3:$nv" \
-    "nvidia-persistenced-3:$nv" "nvidia-modprobe-3:$nv" libva-nvidia-driver
+kmod="$(find "$rpms/kmods" -maxdepth 1 -name 'kmod-nvidia-*.rpm')"
+nv="$(rpm -qp --qf '%{VERSION}\n' "$kmod")"
+# The userspace stack: what nvidia-install.sh of ublue installs, minus what Oculus does not use. nvidia-settings is
+# left out on purpose (the Displays panel and switcheroo-control cover what Oculus needs), and so are the i686
+# libraries, the X.org driver, nvidia-xconfig, the XNVCtrl library and the framebuffer-capture library.
+pkgs=()
+for n in nvidia-driver nvidia-driver-libs nvidia-driver-common nvidia-driver-cuda nvidia-driver-cuda-libs \
+         nvidia-kmod-common nvidia-persistenced nvidia-modprobe; do
+    f="$(find "$rpms/nvidia" -maxdepth 1 -name "$n-[0-9]*" \( -name '*.x86_64.rpm' -o -name '*.noarch.rpm' \))"
+    [ "$(wc -l <<<"$f")" = 1 ] && [ -n "$f" ] || { echo "nvidia: need exactly one $n RPM in $rpms/nvidia, found: $f" >&2; exit 1; }
+    [ "$(rpm -qp --qf '%{VERSION}' "$f")" = "$nv" ] || { echo "nvidia: $f is not driver $nv" >&2; exit 1; }
+    pkgs+=("$f")
+done
+# nvidia-kmod-common requires nvidia-driver-selinux (the SELinux policy for the driver), which Universal Blue's image
+# does not carry; ublue takes it from negativo17, the same source as the userspace RPMs. Only that one package (it has its own version,
+# not the driver version) is allowed from the repo, and the repo file is removed again.
+cat > /etc/yum.repos.d/oculus-negativo17-nvidia-build.repo <<REPO
+[oculus-negativo17-nvidia]
+name=negativo17 - Nvidia (build-time, SELinux policy only)
+baseurl=https://negativo17.org/repos/nvidia/fedora-\$releasever/\$basearch/
+enabled=1
+gpgcheck=1
+gpgkey=https://negativo17.org/repos/RPM-GPG-KEY-slaanesh
+repo_gpgcheck=0
+includepkgs=nvidia-driver-selinux
+REPO
+trap 'rm -f /etc/yum.repos.d/oculus-negativo17-nvidia-build.repo' EXIT
+dnf -y install --setopt=install_weak_deps=False "$kmod" "${pkgs[@]}" nvidia-driver-selinux libva-nvidia-driver
+rm -f /etc/yum.repos.d/oculus-negativo17-nvidia-build.repo; trap - EXIT
 dnf clean all
-nvidia_repo_remove; trap - EXIT
 
 depmod -a "$kver"
 modinfo -k "$kver" -F version nvidia | grep -qx "$nv" || { echo "nvidia: module version != $nv" >&2; exit 1; }
-if [ "$(cat "$out/signed")" = true ]; then
-    modinfo -k "$kver" -F signer nvidia | grep -q . || { echo "nvidia: module is not signed" >&2; exit 1; }
-fi
+modinfo -k "$kver" -F signer nvidia | grep -qx 'ublue kernel' || { echo "nvidia: module is not signed by Universal Blue" >&2; exit 1; }
+# The module's signature must name the vendored certificate (the kernel matches sig_key to the cert serial).
+want_key="$(openssl x509 -inform der -in /nvidia/akmods-ublue.der -noout -serial | sed 's/^serial=//')"
+got_key="$(modinfo -k "$kver" -F sig_key nvidia | tr -d ':' | tr a-f A-F)"
+[ "$want_key" = "$got_key" ] || { echo "nvidia: module signing key $got_key is not /nvidia/akmods-ublue.der ($want_key)" >&2; exit 1; }
 mkdir -p /usr/share/oculus
-# Public half of the module-signing key, for MOK enrollment (see /usr/libexec/oculus-nvidia-mok).
-if [ "$(cat "$out/signed")" = true ]; then
-    install -Dm644 /nvidia/oculus-module-signing.der /usr/share/oculus/secureboot/oculus-module-signing.der
-fi
+# Public half of Universal Blue's module-signing key, for MOK enrollment (see /usr/libexec/oculus-nvidia-mok).
+install -Dm644 /nvidia/akmods-ublue.der /usr/share/oculus/secureboot/akmods-ublue.der
+# The retired Oculus key: kept only so oculus-nvidia-mok can remove it from machines that enrolled it.
+install -Dm644 /nvidia/oculus-module-signing.der /usr/share/oculus/secureboot/legacy/oculus-module-signing.der
 echo "$nv" > /usr/share/oculus/nvidia-version
-printf '{"nvidia":"%s","kernel":"%s","modules_signed":%s,"nvidia_repo":"%s"}\n' \
-    "$nv" "$kver" "$(cat "$out/signed")" "$(cat /run/oculus-nvidia-repo-url 2>/dev/null || true)" > /usr/share/oculus/versions.json
+printf '{"nvidia":"%s","kernel":"%s","modules_signed":true,"signer":"ublue kernel","source":"ublue-os/akmods-nvidia-open"}\n' \
+    "$nv" "$kver" > /usr/share/oculus/versions.json

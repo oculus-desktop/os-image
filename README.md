@@ -12,7 +12,7 @@ The image is built in tiers ordered by how often their inputs change, so an Ocul
 | Tier | Layer | Contents | Rebuilt when |
 |---|---|---|---|
 | 0 | Base | `quay.io/fedora/fedora-bootc` (composefs root) | Fedora publishes it |
-| 1 | `os-image-base` (published image) | pinned kernel, RPM Fusion/codecs, Pantheon and system-tool dependencies from Fedora, NVIDIA userspace and the signed kmod. Rechunked so layers hold whole packages | its fingerprint changes, or `dnf upgrade` finds Fedora updates (daily check) |
+| 1 | `os-image-base` (published image) | pinned kernel, RPM Fusion/codecs, Pantheon and system-tool dependencies from Fedora, NVIDIA userspace and the Universal Blue kmod. Rechunked so layers hold whole packages | its fingerprint changes, or `dnf upgrade` finds Fedora updates (daily check) |
 | S | `os-image-flatpak-seed` (sibling of the Oculus layers) | the preinstalled Flatpak apps | the preinstall list or an app's OCI digest changes |
 | 2 | Oculus | `oculus-*` RPMs, `rootfs/` overlays (presets, `modules-load.d`, dconf, the Oculus Flatpak remote, the first-boot app installer), initramfs, the seed copy | every Oculus change |
 | 3 | Validation | `bootc container lint` | every build |

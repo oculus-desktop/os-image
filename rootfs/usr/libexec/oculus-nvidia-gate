@@ -10,7 +10,7 @@
 # For nouveau, the hook skips loading when the NVIDIA module will drive every NVIDIA GPU in the machine, and
 # otherwise loads nouveau as usual. "Usable" means:
 #   - the GPU is Turing or newer (PCI device id >= 0x1e00), which is all the open modules support, and
-#   - the module can actually load: Secure Boot is off, or the Oculus module-signing key is enrolled (MOK).
+#   - the module can actually load: Secure Boot is off, or the Universal Blue module-signing key ("ublue kernel") is enrolled (MOK).
 # Never exits non-zero for the "skip" case, so udev/modprobe do not log failures.
 
 set -f
@@ -50,7 +50,7 @@ key_ok=1
 if [ "$sb" = 1 ]; then
     key_ok=0
     while read -r line; do
-        case "$line" in *"Oculus Desktop Module Signing"*) key_ok=1; break ;; esac
+        case "$line" in *"ublue kernel"*) key_ok=1; break ;; esac
     done < /proc/keys
 fi
 
