@@ -2,14 +2,16 @@
 # Oculus Desktop: Pantheon on fedora-bootc.
 ARG FEDORA_VERSION=45
 ARG PANTHEON_REPO_IMAGE=ghcr.io/oculus-desktop/pantheon-repo:latest
-# KERNEL_VERSION pins the image kernel (the /usr/lib/modules name, e.g. 7.0.4-200.fc45.x86_64). CI sets it to the
-# newest kernel the NVIDIA modules build against (see nvidia/README.md); empty keeps the base image's kernel.
-# NVIDIA_VERSION pins the driver; empty takes the newest in NVIDIA's repo.
+# NVIDIA_AKMODS: Universal Blue's prebuilt, ublue-signed NVIDIA kernel modules and matching userspace RPMs
+# (ghcr.io/ublue-os/akmods-nvidia-open). Easy Anti-Cheat accepts their signing key. The kernel and driver version
+# come from this image: the modules are built for exactly one stock Fedora kernel, and the image is pinned to it.
+# CI passes the image by digest (nvidia/ci-select.sh); the default tracks the newest ublue build for this Fedora.
+ARG NVIDIA_AKMODS=ghcr.io/ublue-os/akmods-nvidia-open:main-${FEDORA_VERSION}
+# KERNEL_VERSION (optional) asserts the image kernel (the /usr/lib/modules name, e.g. 7.3.8-300.fc45.x86_64); it
+# must equal the kernel the akmods were built for, which is what the image uses when this is empty.
 ARG KERNEL_VERSION=
+# NVIDIA_VERSION (optional) asserts the driver version of the akmods (CI sets it for the image labels).
 ARG NVIDIA_VERSION=
-# NVIDIA_MODULES: where the compiled NVIDIA kmod RPM comes from. The default builds it here (stage nvidia-build);
-# CI passes a registry image holding a previous build for the same kernel/driver/signing key (nvidia/ci-select.sh).
-ARG NVIDIA_MODULES=nvidia-build
 # FEDORA_TIER: where tier 1 (Fedora, RPM Fusion, NVIDIA userspace and modules) comes from. The default builds it here
 # (stage fedora-tier); CI passes a published image so unchanged Fedora layers are reused (ci/ensure-tier.sh).
 ARG FEDORA_TIER=fedora-tier
@@ -19,34 +21,16 @@ ARG FLATPAK_SEED=flatpak-seed-artifact
 FROM ${PANTHEON_REPO_IMAGE} AS pantheon-repo
 
 # ---------------------------------------------------------------------------
-# 0. Base with exactly one, pinned kernel. Shared by the NVIDIA module build and the final image so both
-#    always see the same kernel.
+# 0. Universal Blue akmods (prebuilt NVIDIA kmod + userspace RPMs), then a base with exactly one, pinned kernel:
+#    the one the kmod was built for. Shared by every later stage so they always see the same kernel.
 # ---------------------------------------------------------------------------
+FROM ${NVIDIA_AKMODS} AS nvidia-out
+
 FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION} AS base
 ARG KERNEL_VERSION
 RUN --mount=type=bind,source=nvidia,target=/nvidia \
-    /nvidia/pin-kernel.sh "${KERNEL_VERSION}"
-
-# ---------------------------------------------------------------------------
-# 0b. NVIDIA open kernel modules: built against the pinned kernel and signed for Secure Boot (MOK). The build
-#     toolchain stays in this stage; only an RPM with the signed modules reaches the final image.
-#     Secret: --secret id=module-signing-key,src=<PEM private key> (pass --build-arg ALLOW_UNSIGNED=1 instead for
-#     local builds, see nvidia/README.md).
-# ---------------------------------------------------------------------------
-FROM base AS nvidia-build
-ARG NVIDIA_VERSION
-ARG ALLOW_UNSIGNED=
-ENV NVIDIA_VERSION=${NVIDIA_VERSION} ALLOW_UNSIGNED=${ALLOW_UNSIGNED}
-RUN --mount=type=bind,source=nvidia,target=/nvidia \
-    --mount=type=secret,id=module-signing-key \
-    /nvidia/build-modules.sh
-
-# Just the built modules (/out), small enough to cache in the registry between CI runs.
-FROM scratch AS nvidia-artifact
-LABEL org.opencontainers.image.source="https://github.com/oculus-desktop/os-image"
-COPY --from=nvidia-build /out /out
-
-FROM ${NVIDIA_MODULES} AS nvidia-out
+    --mount=type=bind,from=nvidia-out,source=/rpms,target=/nvidia-out \
+    /nvidia/pin-kernel.sh /nvidia-out "${KERNEL_VERSION}"
 
 # What the Oculus RPMs pull in from Fedora: install them in a throwaway stage and record the packages that were not
 # already there. The Fedora packages tier 1 lists explicitly are installed here too, so dnf makes the same dependency
@@ -182,12 +166,12 @@ RUN dnf -y install \
     && dnf clean all
 
 # ---------------------------------------------------------------------------
-# 3b. NVIDIA graphics: signed open kernel modules (built in the nvidia-build stage) plus NVIDIA's userspace
-#     stack from NVIDIA's official repo. The repo is only used at build time. On machines without an NVIDIA
-#     GPU nothing loads these modules (they autoload by PCI alias only).
+# 3b. NVIDIA graphics: Universal Blue's signed open kernel modules plus the matching userspace driver stack from
+#     the same akmods image (no NVIDIA or negativo17 repo needed). On machines without an NVIDIA GPU nothing
+#     loads these modules (they autoload by PCI alias only).
 # ---------------------------------------------------------------------------
 RUN --mount=type=bind,source=nvidia,target=/nvidia \
-    --mount=type=bind,from=nvidia-out,source=/out,target=/nvidia-out \
+    --mount=type=bind,from=nvidia-out,source=/rpms,target=/nvidia-out \
     /nvidia/install-userspace.sh /nvidia-out
 
 # switcheroo-control lets the compositor and apps pick the right GPU on hybrid (Optimus/PRIME) laptops.
@@ -359,13 +343,14 @@ RUN missing="$(grep -vE '^\s*(#|$)' /usr/share/oculus/required-packages.txt | wh
     && foreign="$(rpm -qa --qf '%{NAME}\n' | grep -E '^(pantheon-|elementary-|switchboard|wingpanel|gala$|sideload$|plank|xdg-desktop-portal-pantheon)' || true)" \
     && if [ -n "$foreign" ]; then echo "non-Oculus Pantheon packages installed: $foreign" >&2; exit 1; fi
 
-# NVIDIA: the modules must exist for the image kernel, match the userspace version and (for CI builds) be signed.
+# NVIDIA: the modules must exist for the image kernel, match the userspace version and be signed by Universal Blue.
 RUN kver="$(cd /usr/lib/modules && echo *)" \
     && nv="$(cat /usr/share/oculus/nvidia-version)" \
     && test "$(modinfo -k "$kver" -F version nvidia)" = "$nv" \
     && { [ -z "${NVIDIA_VERSION}" ] || test "$nv" = "${NVIDIA_VERSION}"; } \
     && { [ -z "${KERNEL_VERSION}" ] || test "$kver" = "${KERNEL_VERSION}"; } \
     && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -Eq 'nvidia-drm\.ko' \
+    && modinfo -k "$kver" -F signer nvidia | grep -qx 'ublue kernel' \
     && rpm -q nvidia-driver >/dev/null
 
 # Wi-Fi firmware (Intel AX211 = iwlwifi-so-a0-gf-a0, Realtek rtw89, MediaTek mt79xx): vendor firmware is split into

@@ -4,10 +4,10 @@ Goal: an Oculus-only change should neither rebuild nor re-ship Fedora bytes. Mea
 
 ## Tiers
 
-- **Tier 1, `ghcr.io/oculus-desktop/os-image-base`** (`ensure-tier.sh`): the `fedora-tier` stage of the `Containerfile`. Published per channel (`latest`, `dev`, plus `<date>-<channel>`). Its intent fingerprint (label `org.oculus.tier1.intent`) covers the fedora-bootc digest, the tier-1 section of the `Containerfile`, the kernel, the NVIDIA driver and kmod artifact and the nvidia scripts. When the fingerprint is unchanged the published image is asked what Fedora would change (`dnf upgrade --assumeno`): "Nothing to do" reuses it, a transaction rebuilds it, anything else fails the job rather than guessing.
+- **Tier 1, `ghcr.io/oculus-desktop/os-image-base`** (`ensure-tier.sh`): the `fedora-tier` stage of the `Containerfile`. Published per channel (`latest`, `dev`, plus `<date>-<channel>`). Its intent fingerprint (label `org.oculus.tier1.intent`) covers the fedora-bootc digest, the tier-1 section of the `Containerfile`, the kernel, the NVIDIA driver, the digest of the Universal Blue akmods image and the nvidia scripts. When the fingerprint is unchanged the published image is asked what Fedora would change (`dnf upgrade --assumeno`): "Nothing to do" reuses it, a transaction rebuilds it, anything else fails the job rather than guessing.
 - **Tier S, `os-image-flatpak-seed`** (`ensure-seed.sh`): only `/usr/lib/oculus/flatpak-seed`. Fingerprint: the seed stage, the tier-1 reference, the OCI index digests of the default apps and runtimes, and the preinstall files. Independent of the Oculus layers.
 - **Final image**: `FROM` tier 1, installs the `oculus-*` RPMs, copies `rootfs/` and the seed. Built with `--timestamp 1` and `dracut --reproducible`, so unchanged inputs give byte-identical layers.
-- **NVIDIA kmod** (`os-image-nvidia`, `nvidia/ci-select.sh`): rebuilt only when its own key changes.
+- **NVIDIA kmod**: not built here any more; `nvidia/ci-select.sh` pins Universal Blue's `akmods-nvidia-open` image by digest.
 
 ## Rechunking
 

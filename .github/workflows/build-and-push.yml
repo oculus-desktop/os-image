@@ -64,24 +64,8 @@ jobs:
           tests/test-keyring-tpm.sh
           tests/test-rebuild-guard.sh
 
-      # Module-signing key for the NVIDIA kernel modules (Secure Boot / MOK). Not available to pull requests
-      # from forks: those build unsigned modules, which is fine for validation but never published.
-      - name: Module signing key
-        id: key
-        env:
-          MODULE_SIGNING_KEY: ${{ secrets.MODULE_SIGNING_KEY }}
-        run: |
-          if [ -n "$MODULE_SIGNING_KEY" ]; then
-            install -m600 /dev/null "$RUNNER_TEMP/module-signing.key"
-            printf '%s\n' "$MODULE_SIGNING_KEY" > "$RUNNER_TEMP/module-signing.key"
-            echo "file=$RUNNER_TEMP/module-signing.key" >> "$GITHUB_OUTPUT"
-          elif [ "$GITHUB_EVENT_NAME" != pull_request ]; then
-            echo "MODULE_SIGNING_KEY is not set: refusing to publish an image with unsigned NVIDIA modules" >&2
-            exit 1
-          fi
-
-      # Pick the newest NVIDIA driver and the newest kernel it builds against. The kernel is held back when the
-      # newest one is incompatible; if none builds, this fails and the previously published image stays current.
+      # NVIDIA driver and kernel come from Universal Blue's akmods image (their signed modules, which Easy Anti-Cheat
+      # accepts). The kernel is held back while their modules trail Fedora's newest kernel.
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
         run: echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
@@ -90,16 +74,15 @@ jobs:
         id: select
         env:
           EVENT_NAME: ${{ github.event_name }}
-          MODULE_KEY_FILE: ${{ steps.key.outputs.file }}
-        run: nvidia/ci-select.sh "$IMAGE" .
+        run: nvidia/ci-select.sh "$IMAGE"
 
       - name: Report held-back kernel
         if: steps.select.outputs.held_back == 'true' && steps.ctx.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          title="Kernel ${{ steps.select.outputs.newest_kernel }} held back: incompatible with NVIDIA ${{ steps.select.outputs.nvidia_version }}"
-          body="The image uses kernel ${{ steps.select.outputs.kernel_version }}, the newest that builds with NVIDIA ${{ steps.select.outputs.nvidia_version }}. It retries the newest kernel every night and closes this issue when it works."
+          title="Kernel ${{ steps.select.outputs.newest_kernel }} held back: Universal Blue akmods not built for it yet"
+          body="The image uses kernel ${{ steps.select.outputs.kernel_version }}, the kernel of the newest Universal Blue NVIDIA akmods (NVIDIA ${{ steps.select.outputs.nvidia_version }}). It checks again every night and closes this issue when the akmods catch up."
           existing="$(gh issue list --label kernel-holdback --state open --json number --jq '.[0].number' || true)"
           if [ -n "$existing" ]; then gh issue edit "$existing" --title "$title" --body "$body"
           else gh issue create --label kernel-holdback --title "$title" --body "$body"; fi
@@ -110,7 +93,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for n in $(gh issue list --label kernel-holdback --state open --json number --jq '.[].number'); do
-            gh issue close "$n" --comment "The newest kernel works with NVIDIA ${{ steps.select.outputs.nvidia_version }} again."
+            gh issue close "$n" --comment "The Universal Blue akmods are built for the newest kernel again."
           done
 
       # Tier 1 (Fedora, RPM Fusion, NVIDIA userspace and modules) and the Flatpak seed are published images that are only
@@ -123,9 +106,8 @@ jobs:
           CAN_PUSH: ${{ steps.ctx.outputs.can_push }}
           KERNEL_VERSION: ${{ steps.select.outputs.kernel_version }}
           NVIDIA_VERSION: ${{ steps.select.outputs.nvidia_version }}
-          NVIDIA_MODULES: ${{ steps.select.outputs.nvidia_modules }}
+          NVIDIA_AKMODS: ${{ steps.select.outputs.nvidia_akmods }}
           BASE_DIGEST: ${{ steps.select.outputs.base_digest }}
-          KEY_FILE: ${{ steps.key.outputs.file }}
           FORCE: ${{ inputs.force_rebuild && '1' || '' }}
         run: |
           export AUTHFILE="$RUNNER_TEMP/ghcr-auth.json"
@@ -143,20 +125,16 @@ jobs:
         run: ci/ensure-seed.sh
 
       - name: Build image
-        env:
-          KEY_FILE: ${{ steps.key.outputs.file }}
         run: |
           # --timestamp clamps file times in every layer, so layer digests depend on content only (a checkout or a
           # directory touched by COPY would otherwise change them); the device stores mtime 0 for everything anyway.
           args=(--pull=always --timestamp 1 --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
                 --build-arg "KERNEL_VERSION=${{ steps.select.outputs.kernel_version }}"
                 --build-arg "NVIDIA_VERSION=${{ steps.select.outputs.nvidia_version }}"
+                --build-arg "NVIDIA_AKMODS=${{ steps.select.outputs.nvidia_akmods }}"
                 --label "org.oculus.base.digest=${{ steps.select.outputs.base_digest }}")
-          [ -z "${{ steps.select.outputs.nvidia_modules }}" ] || args+=(--build-arg "NVIDIA_MODULES=${{ steps.select.outputs.nvidia_modules }}")
           [ -z "${{ steps.tier.outputs.tier }}" ] || args+=(--build-arg "FEDORA_TIER=${{ steps.tier.outputs.tier }}")
           [ -z "${{ steps.seed.outputs.seed }}" ] || args+=(--build-arg "FLATPAK_SEED=${{ steps.seed.outputs.seed }}")
-          if [ -n "$KEY_FILE" ]; then args+=(--secret "id=module-signing-key,src=$KEY_FILE")
-          else args+=(--build-arg ALLOW_UNSIGNED=1); fi
           podman build "${args[@]}" -t "$IMAGE:ci" .
 
       # Package list for Settings, so the updater can show what an update changes from the registry config blob alone

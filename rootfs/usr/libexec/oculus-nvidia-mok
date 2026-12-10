@@ -1,5 +1,7 @@
 #!/bin/bash
-# Oculus Desktop: Secure Boot enrollment of the key that signs the bundled NVIDIA kernel modules.
+# Oculus Desktop: Secure Boot enrollment of the key that signs the bundled NVIDIA kernel modules. The modules are
+# Universal Blue's prebuilt akmods, signed with their key ("ublue kernel"), which Easy Anti-Cheat recognises.
+# Machines that enrolled the earlier Oculus module-signing key get that key's removal queued as well.
 #   oculus-nvidia-mok check    write /run/oculus/mok-status.json (runs at every boot and on GPU hotplug)
 #   oculus-nvidia-mok enroll   queue the key for MokManager (run through pkexec by System Settings). The password
 #                              MokManager asks for is the fixed, public one below: it only proves that someone is at the
@@ -7,16 +9,23 @@
 # On a machine that has not finished first-run setup, `check` queues the key by itself, so the setup wizard
 # only has to tell the user what to do at the next restart.
 # Status values:
-#   not-needed          Secure Boot is off, no NVIDIA GPU, or modules are not signed with our key
+#   not-needed          Secure Boot is off, no NVIDIA GPU, or modules are not signed
 #   enrolled            the key is already trusted by the firmware
 #   needs-enrollment    Secure Boot + NVIDIA GPU + key not enrolled: the user should enroll it
-#   pending-reboot      an enrollment is queued; finish it in MokManager on the next boot
+#   pending-reboot      an enrollment (and/or removal of the old Oculus key) is queued; finish it in MokManager on the
+#                       next boot
+# "legacy_key" in the status file: none | enrolled (removal could not be queued) | pending-removal.
 set -euo pipefail
 
 # Typed at the blue MokManager screen (US keyboard layout there), so lowercase letters only. Keep in sync with
 # oculus-initial-setup (NvidiaView) and oculus-settings-system (NvidiaSecureBoot).
-PASSWORD=oculusdesktop
-CERT=/usr/share/oculus/secureboot/oculus-module-signing.der
+# This is Universal Blue's published password; the removal request for the old key uses the same one, so a single
+# password covers everything MokManager asks for.
+PASSWORD=universalblue
+CERT=/usr/share/oculus/secureboot/akmods-ublue.der
+LEGACY_CERT=/usr/share/oculus/secureboot/legacy/oculus-module-signing.der
+LEGACY_NAME="Oculus Desktop Module Signing"
+SIGNER_NAME="ublue kernel"
 STATUS=/run/oculus/mok-status.json
 STATE=/var/lib/oculus/mok-state.json
 
@@ -35,27 +44,47 @@ mok() { mokutil "$@" 2>/dev/null || true; }
 
 secure_boot_enabled() { grep -qi 'SecureBoot enabled' <<<"$(mok --sb-state)"; }
 
+legacy_state=none
 write_status() {
     local status="$1"
     mkdir -p "$(dirname "$STATUS")"
-    printf '{"status":"%s","secure_boot":%s,"nvidia_gpu":%s}\n' "$status" \
-        "$(secure_boot_enabled && echo true || echo false)" "$(has_nvidia_gpu && echo true || echo false)" > "$STATUS.tmp"
+    printf '{"status":"%s","secure_boot":%s,"nvidia_gpu":%s,"legacy_key":"%s"}\n' "$status" \
+        "$(secure_boot_enabled && echo true || echo false)" "$(has_nvidia_gpu && echo true || echo false)" \
+        "$legacy_state" > "$STATUS.tmp"
     mv "$STATUS.tmp" "$STATUS"
 }
 
 queue_key() { printf '%s\n%s\n' "$PASSWORD" "$PASSWORD" | mokutil --import "$CERT"; }
 
+# The earlier Oculus key must not stay trusted by the firmware: queue its deletion when it is enrolled. MokManager
+# asks for the password once at the next boot, as for any MOK change. Sets legacy_state.
+retire_legacy_key() {
+    legacy_state=none
+    [ -r "$LEGACY_CERT" ] || return 0
+    if grep -q "$LEGACY_NAME" <<<"$(mok --list-delete)"; then legacy_state=pending-removal; return 0; fi
+    grep -qi 'already enrolled' <<<"$(mok --test-key "$LEGACY_CERT")" || return 0
+    legacy_state=enrolled
+    if printf '%s\n%s\n' "$PASSWORD" "$PASSWORD" | mokutil --delete "$LEGACY_CERT" >/dev/null 2>&1; then
+        legacy_state=pending-removal
+    fi
+}
+
 case "${1:-}" in
 check)
+    # The old key was only ever enrolled on machines with an NVIDIA GPU, and the Settings text that explains the
+    # MokManager steps is about NVIDIA graphics, so removal is only queued there.
+    if [ -d /sys/firmware/efi ] && secure_boot_enabled && has_nvidia_gpu; then retire_legacy_key; fi
     if [ ! -d /sys/firmware/efi ] || [ ! -r "$CERT" ] || ! secure_boot_enabled || ! has_nvidia_gpu \
        || [ "$(jq -r .modules_signed /usr/share/oculus/versions.json 2>/dev/null)" != true ]; then
-        write_status not-needed
+        # A queued removal still needs the reboot, so say so even when there is nothing else to enroll
+        if [ "$legacy_state" = pending-removal ]; then write_status pending-reboot; else write_status not-needed; fi
     elif grep -qi 'already enrolled' <<<"$(mok --test-key "$CERT")"; then
-        write_status enrolled
-    elif grep -q 'Oculus Desktop Module Signing' <<<"$(mok --list-new)"; then
+        if [ "$legacy_state" = pending-removal ]; then write_status pending-reboot; else write_status enrolled; fi
+    elif grep -q "$SIGNER_NAME" <<<"$(mok --list-new)"; then
         write_status pending-reboot
-    elif [ ! -e /var/lib/oculus/initial-setup.done ]; then
-        # First boot after an install (or an upgrade that created the system before this existed): queue it now
+    elif [ ! -e /var/lib/oculus/initial-setup.done ] || [ "$legacy_state" != none ]; then
+        # A machine that trusted the old Oculus key is moved over without asking again: one reboot does both
+        # (also first boot after an install, or an upgrade that created the system before this existed)
         queue_key
         write_status pending-reboot
     else
