@@ -63,6 +63,10 @@ git-delta
 difftastic
 git-credential-oo7
 gcr
+# Cloud CLIs (Fedora), and AWS's Session Manager plugin for AWS SSM tunnels (docs/adr/0017-tunnel-bridge.md)
+awscli2
+azure-cli
+session-manager-plugin
 mkcert
 nss-tools
 podman-docker

@@ -8,11 +8,16 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # Packages named in the Containerfile
 for p in git git-lfs gh git-delta difftastic git-credential-oo7 gcr mkcert nss-tools podman-docker podman-compose mise \
-         ripgrep fd-find bat eza fzf zoxide tmux direnv yq btop just libfido2 pcsc-lite yubikey-manager android-tools; do
+         ripgrep fd-find bat eza fzf zoxide tmux direnv yq btop just libfido2 pcsc-lite yubikey-manager android-tools awscli2 azure-cli; do
     grep -qE "(^|[[:space:]])$p([[:space:]\\]|$)" "$cf" || fail "$p is not installed by the Containerfile"
 done
 grep -q 'jdxcode/mise' "$cf" || fail "mise COPR repo missing"
 grep -q 'rm -f /etc/yum.repos.d/copr-jdxcode-mise.repo' "$cf" || fail "mise repo file must not stay in the image"
+# session-manager-plugin is AWS's own RPM: pinned to a version and a checksum that is verified before it is installed
+grep -qE '^ARG SSM_PLUGIN_VERSION=[0-9.]+$' "$cf" || fail "session-manager-plugin version is not pinned"
+grep -qE '^ARG SSM_PLUGIN_SHA256=[0-9a-f]{64}$' "$cf" || fail "session-manager-plugin checksum is not pinned"
+grep -q 'sha256sum -c' "$cf" || fail "session-manager-plugin checksum is not verified"
+grep -qx 'session-manager-plugin' "$root/usr/share/oculus/required-packages.txt" || fail "session-manager-plugin is not a required package"
 
 # Presets
 u="$root/usr/lib/systemd/user-preset/80-oculus.preset"

@@ -163,6 +163,7 @@ RUN dnf -y install \
       mkcert nss-tools podman-docker podman-compose \
       ripgrep fd-find bat eza fzf zoxide tmux direnv yq btop just \
       libfido2 pcsc-lite pcsc-lite-ccid yubikey-manager android-tools \
+      awscli2 azure-cli \
     && dnf clean all
 
 # ---------------------------------------------------------------------------
@@ -267,6 +268,18 @@ RUN printf '[copr-jdxcode-mise]\nname=mise (COPR jdxcode/mise, build-time)\nbase
 RUN printf '[tailscale-stable]\nname=Tailscale stable (build-time)\nbaseurl=https://pkgs.tailscale.com/stable/fedora/$basearch\nenabled=1\ntype=rpm\nrepo_gpgcheck=1\ngpgcheck=1\ngpgkey=https://pkgs.tailscale.com/stable/fedora/repo.gpg\nskip_if_unavailable=0\n' > /etc/yum.repos.d/tailscale.repo \
     && dnf -y install tailscale \
     ; rc=$?; rm -f /etc/yum.repos.d/tailscale.repo; dnf clean all; exit $rc
+
+# session-manager-plugin (the AWS Systems Manager Session Manager plugin): `aws ssm start-session` needs it, and Sequeler's AWS SSM tunnels run through it
+# (oculus-settings-daemon's tunnel bridge, docs/adr/0017-tunnel-bridge.md). Not in Fedora and AWS publishes no repo, so it is AWS's
+# own RPM at a pinned version and checksum: a new release is a change here (the build fails on a mismatch rather than installing
+# whatever the "latest" link serves). Installed in tier 2 so tier 1 stays Fedora-only. x86_64 only, like the rest of the image.
+ARG SSM_PLUGIN_VERSION=1.2.896.0
+ARG SSM_PLUGIN_SHA256=89a4a07fcb92169bdd2f07c2531acd11b84857338172e7638964aaa08fd5f0e3
+RUN test "$(uname -m)" = x86_64 \
+    && curl -fsSL -o /tmp/session-manager-plugin.rpm "https://s3.amazonaws.com/session-manager-downloads/plugin/${SSM_PLUGIN_VERSION}/linux_64bit/session-manager-plugin.rpm" \
+    && echo "${SSM_PLUGIN_SHA256}  /tmp/session-manager-plugin.rpm" | sha256sum -c - \
+    && dnf -y install /tmp/session-manager-plugin.rpm \
+    ; rc=$?; rm -f /tmp/session-manager-plugin.rpm; dnf clean all; exit $rc
 
 # Oculus is a Pantheon-only desktop: no GNOME session entries and no gnome-shell/gdm (oculus-session-settings
 # no longer requires gnome-session-wayland-session). Keep the guard so a future dependency cannot bring one back.
