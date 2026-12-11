@@ -245,7 +245,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-monitor oculus-contractor \
       oculus-shortcut-overlay oculus-feedback oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
-    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' \
+    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' \
     && /ci/check-rebuilds.sh oculus-pantheon \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
 # The upgrade takes Oculus rebuilds of Fedora packages (packages/specs/oculus-gnome-online-accounts and oculus-gvfs: Google
