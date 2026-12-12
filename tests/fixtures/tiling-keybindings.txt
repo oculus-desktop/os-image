@@ -1,0 +1,20 @@
+# Default shortcuts proposed for auto-tiling (docs/adr/0018-gala-auto-tiling.md).
+# Once they live in Gala's schema, delete this file: the schema is then checked directly.
+tiling-toggle       <Super>y
+tiling-float        <Super>g
+tiling-flip         <Super>r
+tiling-stack        <Super>k
+tiling-stack-next   <Super>bracketright
+tiling-stack-prev   <Super>bracketleft
+tiling-focus-left   <Super><Control><Alt>Left
+tiling-focus-right  <Super><Control><Alt>Right
+tiling-focus-up     <Super><Control><Alt>Up
+tiling-focus-down   <Super><Control><Alt>Down
+tiling-move-left    <Super><Shift><Alt>Left
+tiling-move-right   <Super><Shift><Alt>Right
+tiling-move-up      <Super><Shift><Alt>Up
+tiling-move-down    <Super><Shift><Alt>Down
+tiling-resize-left  <Super><Control><Shift>Left
+tiling-resize-right <Super><Control><Shift>Right
+tiling-resize-up    <Super><Control><Shift>Up
+tiling-resize-down  <Super><Control><Shift>Down
