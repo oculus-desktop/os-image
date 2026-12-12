@@ -1,0 +1,117 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Oculus Desktop Project
+"""Keep room for OS updates on the volume that holds systemd-homed LUKS home images.
+
+A LUKS home is a file on the OS volume (/var/home/<user>.home). Homes created before Oculus sized them (and any
+home the user grew) can take nearly the whole volume, and then `bootc upgrade` fails with "Insufficient free space"
+because ostree keeps a reserve free (core.min-free-space-percent, 3% by default) and an update stages a whole
+second image. This shrinks such a home, while it is active, just enough to restore the reserve.
+
+Only ever shrinks, only active LUKS homes with btrfs inside (homed can shrink those online, without a password),
+never below the home's own floor plus headroom, and never when the reserve is already met. Run by
+oculus-home-space.timer and before bootc stages an update. Best effort: every failure is logged and ignored.
+  --dry-run   report what would be done, change nothing
+"""
+import json
+import os
+import subprocess
+import sys
+
+GIB = 1 << 30
+# Act only when free space falls below what an update needs: ostree's own reserve (3% of the volume) plus room to
+# stage an image. Then restore a comfortable margin, so one shrink lasts and is not repeated every run. New homes
+# are sized larger still (OS_RESERVE_* in oculus-initial-setup-apply) so they never need this.
+TRIGGER_MIN = 32 * GIB
+TRIGGER_OSTREE_FRACTION = 0.03
+TRIGGER_STAGING = 16 * GIB
+RESTORE_MIN = 48 * GIB
+RESTORE_FRACTION = 0.10
+HEADROOM_MIN = 16 * GIB
+HEADROOM_FRACTION = 0.10
+MIN_STEP = 1 * GIB
+
+
+def run_json(*argv):
+    result = subprocess.run(argv, capture_output=True, text=True)
+    if result.returncode != 0:
+        return None
+    try:
+        return json.loads(result.stdout)
+    except ValueError:
+        return None
+
+
+def trigger_level(total):
+    return max(TRIGGER_MIN, int(total * TRIGGER_OSTREE_FRACTION) + TRIGGER_STAGING)
+
+
+def restore_level(total):
+    return max(RESTORE_MIN, int(total * RESTORE_FRACTION))
+
+
+def shrink_target(disk_size, disk_floor, available, total):
+    """New size in bytes for a home that must give space back to the OS volume, or None to leave it alone."""
+    if available >= trigger_level(total):
+        return None
+    deficit = restore_level(total) - available
+    headroom = max(HEADROOM_MIN, int(disk_floor * HEADROOM_FRACTION))
+    target = max(disk_size - deficit, disk_floor + headroom)
+    if disk_size - target < MIN_STEP:
+        return None
+    return target // GIB * GIB
+
+
+def main():
+    dry_run = "--dry-run" in sys.argv[1:]
+    if not os.path.exists("/run/ostree-booted"):
+        return 0
+    listing = run_json("homectl", "list", "--json=short")
+    if not listing:
+        return 0
+
+    for entry in listing:
+        name = entry.get("name", "")
+        if entry.get("state") != "active":
+            continue  # shrinking an inactive home needs the user's password
+        record = run_json("homectl", "inspect", name, "--json=short")
+        if not record:
+            continue
+        status = next(iter(record.get("status", {}).values()), {})
+        per_machine = next(iter(record.get("perMachine", [])), {})
+        storage = per_machine.get("storage", record.get("storage"))
+        if storage != "luks" or status.get("fileSystemType") != "btrfs":
+            continue
+        disk_size, disk_floor = status.get("diskSize"), status.get("diskFloor")
+        if not disk_size or not disk_floor:
+            continue
+
+        image = record.get("binding", {})
+        image = next(iter(image.values()), {}).get("imagePath", "/var/home")
+        try:
+            stat = os.statvfs(os.path.dirname(image) or "/var/home")
+        except OSError as error:
+            print("%s: cannot stat the image volume: %s" % (name, error))
+            continue
+        available, total = stat.f_bavail * stat.f_frsize, stat.f_blocks * stat.f_frsize
+
+        target = shrink_target(disk_size, disk_floor, available, total)
+        if target is None:
+            if available < trigger_level(total):
+                print("%s: only %d GiB free on the image volume, but the home (%d GiB, floor %d GiB) cannot be "
+                      "shrunk further" % (name, available // GIB, disk_size // GIB, disk_floor // GIB))
+            else:
+                print("%s: %d GiB free on the image volume, nothing to do" % (name, available // GIB))
+            continue
+        print("%s: %d GiB free, %d GiB wanted: shrinking the home from %d GiB to %d GiB"
+              % (name, available // GIB, restore_level(total) // GIB, disk_size // GIB, target // GIB))
+        if dry_run:
+            continue
+        result = subprocess.run(["homectl", "resize", name, str(target)], capture_output=True, text=True)
+        if result.returncode != 0:
+            print("%s: homectl resize failed: %s" % (name, result.stderr.strip()))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

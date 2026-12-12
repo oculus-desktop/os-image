@@ -14,6 +14,7 @@ enable malcontent-webd-update.service
 enable malcontent-webd-update.timer
 enable oculus-bootc-status.timer
 enable oculus-bootc-status.path
+enable oculus-home-space.timer
 enable oculus-appstream-refresh.service
 enable oculus-flatpak-seed.service
 enable oculus-flatpak-signing.service

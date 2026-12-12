@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodically check free space on the OS volume against the home images
+
+[Timer]
+OnStartupSec=15min
+OnUnitActiveSec=6h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
