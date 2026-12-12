@@ -1,14 +1,2 @@
-# Default shortcuts proposed for auto-tiling (docs/adr/0018-gala-auto-tiling.md).
-# The toggle, float and flip shortcuts are in Gala's schema now and are checked there; the rest follow in later phases.
-tiling-focus-left   <Super><Control><Alt>Left
-tiling-focus-right  <Super><Control><Alt>Right
-tiling-focus-up     <Super><Control><Alt>Up
-tiling-focus-down   <Super><Control><Alt>Down
-tiling-move-left    <Super><Shift><Alt>Left
-tiling-move-right   <Super><Shift><Alt>Right
-tiling-move-up      <Super><Shift><Alt>Up
-tiling-move-down    <Super><Shift><Alt>Down
-tiling-resize-left  <Super><Control><Shift>Left
-tiling-resize-right <Super><Control><Shift>Right
-tiling-resize-up    <Super><Control><Shift>Up
-tiling-resize-down  <Super><Control><Shift>Down
+# Default shortcuts proposed for auto-tiling (docs/adr/0018-gala-auto-tiling.md), one "key  accelerator" per line.
+# All of them are in Gala's schema now and are checked there, so this list is empty. Add new proposals here first.
