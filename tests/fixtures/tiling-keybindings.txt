@@ -1,8 +1,5 @@
 # Default shortcuts proposed for auto-tiling (docs/adr/0018-gala-auto-tiling.md).
 # The toggle, float and flip shortcuts are in Gala's schema now and are checked there; the rest follow in later phases.
-tiling-stack        <Super>k
-tiling-stack-next   <Super>bracketright
-tiling-stack-prev   <Super>bracketleft
 tiling-focus-left   <Super><Control><Alt>Left
 tiling-focus-right  <Super><Control><Alt>Right
 tiling-focus-up     <Super><Control><Alt>Up
