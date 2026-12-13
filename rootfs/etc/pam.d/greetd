@@ -3,6 +3,9 @@
 # Based on Fedora's /usr/lib/pam.d/greetd. system-auth/postlogin are authselect-generated
 # (profile custom/oculus, feature with-systemd-homed -> pam_systemd_home.so in every stack).
 # pam_selinux is kept: greetd sets PAM_TTY=ttyN correctly.
+# PIN sign-in (see oculus-desktop/oculus-keyring): a PIN becomes the password here. Only for the local screens, never a
+# service that remote sign-ins use.
+-auth       [success=ignore ignore=ignore default=die] pam_oculus_pin.so
 auth       substack    system-auth
 # The Secret Service keyring (oo7). With a TPM it is encrypted with a key sealed to it, which oo7-daemon reads itself;
 # this hook moves a keyring over while the password is at hand (see oculus-desktop/oculus-keyring). Without a TPM,

@@ -351,6 +351,10 @@ RUN crate="$(rpm -q --provides oculus-keyring | sed -n 's/^bundled(crate(oo7)) =
     && test -x /usr/libexec/oculus-keyring && test -x /usr/libexec/oculus-keyring-pam-auth \
     && matchpathcon -n /usr/libexec/oculus-keyring-pam-auth | grep -q ':xdm_unconfined_exec_t:'
 
+# PIN sign-in: the module the greetd and lock screen PAM stacks name, and its service
+RUN test -x /usr/libexec/oculus-pin && test -e /usr/lib64/security/pam_oculus_pin.so \
+    && test "$(systemctl is-enabled oculus-pin.socket)" = enabled
+
 # Tailscale: installed but opt-in (disabled), with the helper, polkit rule and firewalld zone the integration relies on.
 RUN rpm -q tailscale oculus-tailscale >/dev/null \
     && test -e /usr/lib/systemd/system/tailscaled.service \

@@ -1,5 +1,7 @@
 # Oculus Desktop service defaults
 enable greetd.service
+# PIN sign-in at the login and lock screens
+enable oculus-pin.socket
 enable systemd-homed.service
 enable stratisd.service
 enable podman.socket

@@ -16,3 +16,7 @@
 (allow accountsd_t systemd_homed_cache_t (file (getattr open read)))
 (allow systemd_homed_t systemd_homed_cache_t (file (getattr open read)))
 (allow systemd_homed_t accountsd_t (fd (use)))
+
+; PIN sign-in: greetd and its greeter talk to oculus-pin.socket (see oculus-desktop/oculus-keyring).
+(filecon "/run/oculus-pin\.sock" socket (system_u object_r xdm_var_run_t ((s0) (s0))))
+(allow xdm_t unconfined_service_t (unix_stream_socket (connectto)))
