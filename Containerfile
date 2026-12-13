@@ -107,9 +107,11 @@ RUN dnf -y install \
 # Backends for the Printers, Sharing, Online Accounts and Wacom panels (runtime Requires of the plugs too).
 # Printers: cups + cups-pk-helper (polkit-gated changes). Sharing: per-user rygel (DLNA). Online Accounts:
 # evolution-data-server sources plus Fedora's gnome-online-accounts for OAuth providers (Google, Microsoft).
-# gvfs-goa mounts GOA Files (OneDrive) in Files and the file chooser.
+# gvfs-goa mounts GOA Files (OneDrive) in Files and the file chooser. Remote Desktop: gnome-remote-desktop, replaced by
+# the Oculus rebuild in tier 2 and off until the user turns it on in Sharing.
 RUN dnf -y install \
       cups cups-pk-helper rygel evolution-data-server gnome-online-accounts gnome-online-accounts-gtk gvfs-goa libwacom \
+      gnome-remote-desktop \
     && dnf clean all
 
 # Wi-Fi, mobile broadband and VPN backends for the Network panel; bluez for Bluetooth; user folders (Music, Videos,
@@ -215,13 +217,16 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-monitor oculus-contractor \
       oculus-shortcut-overlay oculus-feedback oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
-    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' \
+    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop \
+    && rpm -q --qf '%{RELEASE}' gnome-remote-desktop | grep -q '\.oculus' \
     && /ci/check-rebuilds.sh oculus-pantheon \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
 # The upgrade takes Oculus rebuilds of Fedora packages (packages/specs/oculus-gnome-online-accounts and oculus-gvfs: Google
 # Drive in Files and the file chooser) from the same repo. They are already installed from Fedora in tier 1, so `install`
 # alone would do nothing; their higher release (4.oculus1) wins the upgrade. gnome-settings-daemon (1.oculus1) is the
 # same: it lets the lid close action apply with an external monitor (packages/specs/oculus-gnome-settings-daemon).
+# gnome-remote-desktop must never ship as Fedora's build: only ours makes Gala lock the screen for an RDP client, so the
+# build fails if the repo does not have it yet.
 # ci/check-rebuilds.sh fails the build once Fedora has a newer version than any of our rebuilds, until packages catches up.
 
 # mise (polyglot toolchain manager, https://mise.jdx.dev) from its COPR. Installed here, not in tier 1, so the Fedora tier

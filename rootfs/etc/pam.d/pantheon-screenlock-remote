@@ -1,0 +1,11 @@
+#%PAM-1.0
+# Oculus Desktop in-session lock while an RDP client is connected: pantheon-screenlock without PIN sign-in,
+# so that a PIN never works over the network. Keep the other lines the same as there.
+auth       substack    system-auth
+-auth       optional    pam_gnome_keyring.so
+-auth       optional    pam_oo7.so
+auth       include     postlogin
+account    required    pam_nologin.so
+account    include     system-auth
+password   include     system-auth
+session    include     system-auth

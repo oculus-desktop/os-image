@@ -92,7 +92,7 @@ See [ADR 0010](../docs/adr/0010-developer-platform.md). In short: git/gh/delta/d
   (`/usr/share/oculus/selinux/oculus-keyring.cil`) labels the keyring auth hook, lets `passwd` talk to homed, and lets
   `accounts-daemon` save homed users' preferences.
 - Fedora rebuilds: `ci/check-rebuilds.sh` fails the build when Fedora has a newer version of a package that
-  oculus-desktop/packages rebuilds (mutter, gvfs, gnome-online-accounts, gnome-settings-daemon, rust-oo7), until the spec there is updated.
+  oculus-desktop/packages rebuilds (mutter, gvfs, gnome-online-accounts, gnome-settings-daemon, gnome-remote-desktop, rust-oo7), until the spec there is updated.
 
 ## First boot and Live ISO
 A fresh install has no user. While `/var/lib/oculus/initial-setup.done` is missing and no regular user exists,

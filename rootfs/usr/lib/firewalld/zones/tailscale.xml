@@ -4,5 +4,7 @@
   <description>Traffic from your tailnet. Devices on it are already authenticated and limited by your Tailscale access rules, so this zone can allow everything (the Firewall page in System Settings switches that).</description>
   <interface name="tailscale0"/>
   <service name="ssh"/>
+  <!-- Remote Desktop: nothing listens until it is turned on in Settings, and it asks for its own password -->
+  <service name="rdp"/>
   <forward/>
 </zone>
