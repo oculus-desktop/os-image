@@ -5,10 +5,10 @@
 #  1. Always-needed extensions listed in /usr/share/oculus/extensions.list (the default Mesa GL driver, the OpenH264
 #     codec). One marker per extension in /var/lib/oculus/preinstall records that it was handled, so removing one sticks.
 #     The OpenH264 extension is extra data: Flatpak downloads Cisco's binary from Fedora's codec server on this machine,
-#     so it is never part of the image seed.
+#     so it cannot be redistributed.
 #  2. Hardware extensions chosen from the GPUs actually present: the NVIDIA GL + VA-API extensions (the GL one must match
 #     the loaded driver version exactly, org.fedoraproject.Platform.GL.nvidia-<version with dashes>), and the Intel VA-API
-#     driver. The image seed is built in a container with no GPU, and Flatpak only installs these when it runs an update,
+#     driver. Flatpak only installs these when it runs an update,
 #     so this does it explicitly. A signature of the hardware (and the NVIDIA driver version) is stored in
 #     /var/lib/oculus/preinstall/gpu-extensions.sig; the work is repeated only when it changes: a new GPU, a graphics mode
 #     switch (oculus-gpu-mode), or an image update that bumps the NVIDIA driver (existing installs get the new extension

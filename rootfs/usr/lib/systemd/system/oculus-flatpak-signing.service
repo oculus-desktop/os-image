@@ -1,6 +1,5 @@
 [Unit]
 Description=Check signatures on Oculus Apps
-After=oculus-flatpak-seed.service
 Before=oculus-flatpak-preinstall.service oculus-flatpak-extensions.service oculus-appstream-refresh.service
 
 [Service]

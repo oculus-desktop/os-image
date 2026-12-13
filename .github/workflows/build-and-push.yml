@@ -13,11 +13,11 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish the image (latest tags, signing, installer dispatch). Off = dry run: tier-1 and seed images are pushed under a dev tag only."
+        description: "Publish the image (latest tags, signing, installer dispatch). Off = dry run: tier-1 image is pushed under a dev tag only."
         type: boolean
         default: true
       force_rebuild:
-        description: "Rebuild tier 1 and the Flatpak seed even if their fingerprints are unchanged"
+        description: "Rebuild tier 1 even if its fingerprint is unchanged"
         type: boolean
         default: false
 
@@ -53,10 +53,11 @@ jobs:
           echo "can_push=$can_push" >> "$GITHUB_OUTPUT"
           echo "channel=$([ "$publish" = true ] && echo latest || echo dev)" >> "$GITHUB_OUTPUT"
 
-      # Fail fast, before the long image build: the default apps preinstalled in the image (baked in as a Flatpak
-      # seed) must be exactly the `default: true` apps of the Oculus remote (oculus-desktop/flatpak-remote).
+      # Fail fast, before the long image build: the default apps downloaded on first boot
+      # must be exactly the `default: true` apps of the Oculus remote (oculus-desktop/flatpak-remote).
       - name: Check default apps and preinstall logic
         run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq flatpak python3-gi gir1.2-flatpak-1.0 >/dev/null
           tests/test-preinstall-sync.sh
           tests/test-flatpak-preinstall.sh
           tests/test-flatpak-signing.sh
@@ -96,8 +97,8 @@ jobs:
             gh issue close "$n" --comment "The Universal Blue akmods are built for the newest kernel again."
           done
 
-      # Tier 1 (Fedora, RPM Fusion, NVIDIA userspace and modules) and the Flatpak seed are published images that are only
-      # rebuilt when their fingerprints change, so an Oculus-only change builds just the Oculus layers on top.
+      # Tier 1 (Fedora, RPM Fusion, NVIDIA userspace and modules) is a published image that is only
+      # rebuilt when its fingerprint changes, so an Oculus-only change builds just the Oculus layers on top.
       - name: Tier 1 (Fedora and NVIDIA layers)
         id: tier
         env:
@@ -114,16 +115,6 @@ jobs:
           podman login --authfile "$AUTHFILE" ghcr.io -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}" >/dev/null
           ci/ensure-tier.sh
 
-      - name: Flatpak seed
-        id: seed
-        env:
-          IMAGE: ${{ env.IMAGE }}
-          CHANNEL: ${{ steps.ctx.outputs.channel }}
-          CAN_PUSH: ${{ steps.ctx.outputs.can_push }}
-          TIER: ${{ steps.tier.outputs.tier }}
-          FORCE: ${{ inputs.force_rebuild && '1' || '' }}
-        run: ci/ensure-seed.sh
-
       - name: Build image
         run: |
           # --timestamp clamps file times in every layer, so layer digests depend on content only (a checkout or a
@@ -134,7 +125,6 @@ jobs:
                 --build-arg "NVIDIA_AKMODS=${{ steps.select.outputs.nvidia_akmods }}"
                 --label "org.oculus.base.digest=${{ steps.select.outputs.base_digest }}")
           [ -z "${{ steps.tier.outputs.tier }}" ] || args+=(--build-arg "FEDORA_TIER=${{ steps.tier.outputs.tier }}")
-          [ -z "${{ steps.seed.outputs.seed }}" ] || args+=(--build-arg "FLATPAK_SEED=${{ steps.seed.outputs.seed }}")
           podman build "${args[@]}" -t "$IMAGE:ci" .
 
       # Package list for Settings, so the updater can show what an update changes from the registry config blob alone

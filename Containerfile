@@ -15,9 +15,6 @@ ARG NVIDIA_VERSION=
 # FEDORA_TIER: where tier 1 (Fedora, RPM Fusion, NVIDIA userspace and modules) comes from. The default builds it here
 # (stage fedora-tier); CI passes a published image so unchanged Fedora layers are reused (ci/ensure-tier.sh).
 ARG FEDORA_TIER=fedora-tier
-# FLATPAK_SEED: where the baked-in default apps come from. The default builds them here (stage flatpak-seed-artifact);
-# CI passes a published seed image (ci/ensure-seed.sh).
-ARG FLATPAK_SEED=flatpak-seed-artifact
 FROM ${PANTHEON_REPO_IMAGE} AS pantheon-repo
 
 # ---------------------------------------------------------------------------
@@ -179,34 +176,6 @@ RUN --mount=type=bind,source=nvidia,target=/nvidia \
 RUN dnf -y install switcheroo-control mokutil && dnf clean all
 
 # ---------------------------------------------------------------------------
-# Flatpak seed (sibling of the Oculus layers): the default apps baked into /usr/lib/oculus/flatpak-seed. Built from
-# tier 1 plus three small files, so it never depends on the Oculus RPMs and CI publishes it on its own
-# (ci/ensure-seed.sh, ghcr.io/oculus-desktop/os-image-flatpak-seed). Locally this stage just builds in place.
-# ---------------------------------------------------------------------------
-FROM ${FEDORA_TIER} AS flatpak-seed-build
-COPY rootfs/etc/flatpak/remotes.d/oculus.flatpakrepo /etc/flatpak/remotes.d/oculus.flatpakrepo
-# Registers the seed installation for this build stage only. It stays out of rootfs/ so the final image does not
-# register it: otherwise root's `flatpak update` tries to refresh it, and /usr is read-only.
-COPY seed/oculus-seed.conf /etc/flatpak/installations.d/oculus-seed.conf
-COPY rootfs/usr/share/oculus/preinstall.list /usr/share/oculus/preinstall.list
-# Prebake the default apps (preinstall.list) into the image: install them at build time into a seed installation under
-# /usr (/etc/flatpak/installations.d/oculus-seed.conf). oculus-flatpak-seed copies it into /var/lib/flatpak on first
-# boot, offline, keeping the oculus remote, so the apps are normal system Flatpaks that Flatpak/Software can update.
-# OCI remotes authenticate through a session bus, hence dbus-run-session. Needs network and public ghcr.io packages.
-RUN flatpak remote-add --installation=oculus-seed --if-not-exists oculus /etc/flatpak/remotes.d/oculus.flatpakrepo \
-    && ids="$(grep -vE '^\s*(#|$)' /usr/share/oculus/preinstall.list | awk '{print $1}')" \
-    && dbus-run-session -- flatpak install --installation=oculus-seed --noninteractive -y oculus $ids \
-    && for id in $ids; do flatpak info --installation=oculus-seed "$id" >/dev/null \
-         || { echo "default app $id missing from the Flatpak seed" >&2; exit 1; }; done \
-    && rm -rf /var/tmp/flatpak-cache-* /var/cache/flatpak
-
-FROM scratch AS flatpak-seed-artifact
-LABEL org.opencontainers.image.source="https://github.com/oculus-desktop/os-image"
-COPY --from=flatpak-seed-build /usr/lib/oculus/flatpak-seed /usr/lib/oculus/flatpak-seed
-
-FROM ${FLATPAK_SEED} AS seed-out
-
-# ---------------------------------------------------------------------------
 # TIER 2 (final image): the Oculus layers on top of tier 1. CI passes the published tier 1 as FEDORA_TIER; building
 # without it builds tier 1 here first.
 # ---------------------------------------------------------------------------
@@ -309,7 +278,7 @@ RUN mkdir -p /etc/dconf/profile \
     && systemctl mask flatpak-add-fedora-repos.service
 
 # The only preinstalled Flatpak remote is Oculus Apps (/etc/flatpak/remotes.d/oculus.flatpakrepo). The browser and the
-# other default apps are baked into the image (see the Flatpak seed below) and stay updatable from it. Fedora and Flathub definitions are
+# other default apps are downloaded from it on first boot (oculus-flatpak-preinstall). Fedora and Flathub definitions are
 # in /usr/share/oculus/remotes/ and are only added when the user switches them on in Software.
 # Apps shipped in this image as RPMs must not show up again from those optional remotes, so list their IDs in a filter.
 RUN mkdir -p /usr/share/oculus/filters \
@@ -317,10 +286,6 @@ RUN mkdir -p /usr/share/oculus/filters \
          cat /usr/share/metainfo/*.xml /usr/share/appdata/*.xml 2>/dev/null | grep -o '<id[^>]*>[^<]*</id>' \
            | sed -E 's#</?id[^>]*>##g; s#\.desktop$##' | sort -u | sed 's/^/deny /'; } \
        > /usr/share/oculus/filters/in-image-apps.filter
-# The default apps come from the flatpak-seed stage above (oculus-flatpak-seed copies them to /var/lib/flatpak on first boot).
-COPY --from=seed-out /usr/lib/oculus/flatpak-seed /usr/lib/oculus/flatpak-seed
-
-
 
 # Firewall: Fedora Workstation's own firewalld setup (zone FedoraWorkstation: dhcpv6-client, ssh, samba-client and
 # every port >= 1025, so the user's own apps work and unsolicited traffic to system ports is rejected).

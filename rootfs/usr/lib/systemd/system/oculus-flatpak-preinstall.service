@@ -1,16 +1,24 @@
 [Unit]
-Description=Install default Oculus apps missing from the image seed from the Oculus remote
+Description=Download the default Oculus apps from the Oculus remote
 ConditionPathExists=/run/ostree-booted
 ConditionPathExists=/usr/share/oculus/preinstall.list
 Wants=network-online.target
-After=network-online.target oculus-flatpak-seed.service
+After=network-online.target
 StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
-ExecStart=/usr/libexec/oculus-flatpak-preinstall
+# OCI remotes authenticate through a session bus, which a boot-time service doesn't have: give flatpak a private one
+ExecStart=/usr/bin/dbus-run-session -- /usr/libexec/oculus-flatpak-preinstall
+# Progress for Initial Setup; kept after the service exits so "done" and "failed" stay readable
+RuntimeDirectory=oculus-preinstall
+RuntimeDirectoryPreserve=yes
+# Retry soon at first (the network is often set up a moment after boot), then back off. NetworkManager also starts
+# this as soon as a connection comes up (/usr/lib/NetworkManager/dispatcher.d/90-oculus-flatpak-preinstall).
 Restart=on-failure
-RestartSec=5min
+RestartSec=10s
+RestartSteps=5
+RestartMaxDelaySec=5min
 
 [Install]
 WantedBy=multi-user.target

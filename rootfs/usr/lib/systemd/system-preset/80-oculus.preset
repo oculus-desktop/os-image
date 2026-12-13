@@ -16,7 +16,6 @@ enable oculus-bootc-status.timer
 enable oculus-bootc-status.path
 enable oculus-home-space.timer
 enable oculus-appstream-refresh.service
-enable oculus-flatpak-seed.service
 enable oculus-flatpak-signing.service
 enable oculus-flatpak-preinstall.service
 enable oculus-flatpak-extensions.service

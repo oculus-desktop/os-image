@@ -21,8 +21,8 @@ if [ -z "${CAN_PUSH:-}" ]; then
     emit tier ""; emit tier_rebuilt false; exit 0
 fi
 
-# Tier-1 section: from the closure probe up to the Flatpak seed stage
-section="$(awk '/^FROM base AS closure-probe/{on=1} /^# Flatpak seed \(sibling/{on=0} on' "$root/Containerfile")"
+# Tier-1 section: from the closure probe up to tier 2
+section="$(awk '/^FROM base AS closure-probe/{on=1} /^# TIER 2/{on=0} on' "$root/Containerfile")"
 [ -n "$section" ] || { echo "cannot find the tier-1 section of the Containerfile" >&2; exit 1; }
 intent="$( { printf '%s\n' "$section" "$BASE_DIGEST" "$KERNEL_VERSION" "$NVIDIA_VERSION" "${NVIDIA_AKMODS:?}"
              cat "$root/nvidia/pin-kernel.sh" "$root/nvidia/install-userspace.sh" "$root/nvidia/lib.sh" \

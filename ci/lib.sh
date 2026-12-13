@@ -1,5 +1,5 @@
 #!/bin/bash
-# Shared helpers for ci/ensure-tier.sh and ci/ensure-seed.sh.
+# Shared helpers for ci/ensure-tier.sh.
 
 # Registry uploads occasionally stall and fail: retry them. podman push in the runner's podman has no --retry.
 push_retry() { local i; for i in 1 2 3; do podman push "$@" && return 0; echo "push failed (attempt $i)" >&2; sleep 15; done; return 1; }

@@ -1,0 +1,6 @@
+#!/bin/sh
+# A connection came up: download any default apps still missing now instead of waiting for the next retry.
+# `start` does nothing while the download is already running.
+[ "$2" = up ] || exit 0
+grep -qs '"done"' /run/oculus-preinstall/status.json && exit 0
+exec systemctl --no-block start oculus-flatpak-preinstall.service

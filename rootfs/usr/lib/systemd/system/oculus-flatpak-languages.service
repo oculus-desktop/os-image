@@ -1,0 +1,12 @@
+[Unit]
+Description=Download app translations for the chosen language
+# Started by Initial Setup once it has written the locale: the default apps were downloaded before a language was picked
+Wants=network-online.target
+After=network-online.target oculus-flatpak-preinstall.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/dbus-run-session -- /usr/bin/flatpak update --system --noninteractive -y
+Restart=on-failure
+RestartSec=5min

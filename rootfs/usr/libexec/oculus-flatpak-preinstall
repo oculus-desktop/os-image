@@ -1,24 +1,153 @@
-#!/bin/bash
-# Install the default apps in /usr/share/oculus/preinstall.list that oculus-flatpak-seed did not provide from the image,
-# from the oculus remote (apps added to the list after this image was built, or a seed that could not be used).
-# A marker per app in /var/lib/oculus/preinstall records that it was handled, so removing an app sticks.
-# Exits non-zero when any install failed (for example no network yet) so systemd retries the unit.
-set -u
-list=${OCULUS_PREINSTALL_LIST:-/usr/share/oculus/preinstall.list}
-state=${OCULUS_PREINSTALL_STATE:-/var/lib/oculus/preinstall}
-# OCI remotes authenticate through a session bus, which a boot-time service doesn't have: give flatpak a private one
-mkdir -p "$state"
-status=0
-while read -r id _; do
-    case "$id" in ''|\#*) continue ;; esac
-    [ -e "$state/$id" ] && continue
-    if flatpak info --system "$id" >/dev/null 2>&1; then
-        touch "$state/$id"
-    elif dbus-run-session -- flatpak install --system --noninteractive -y oculus "$id"; then
-        touch "$state/$id"
-    else
-        echo "oculus-flatpak-preinstall: could not install $id" >&2
-        status=1
-    fi
-done < "$list"
-exit $status
+#!/usr/bin/python3 -I
+"""Install the default apps in /usr/share/oculus/preinstall.list from the oculus remote.
+
+The image ships no copy of the apps, so this downloads them on first boot, and later whatever a newer image adds to the
+list. A marker per app in /var/lib/oculus/preinstall records that it was handled, so removing an app sticks.
+
+Progress is written to /run/oculus-preinstall/status.json for Oculus Initial Setup to show:
+    {"state": "waiting" | "installing" | "failed" | "done", "fraction": 0.0 to 1.0}
+
+Exits non-zero when any app is still missing (for example no network yet) so systemd retries the unit.
+OCI remotes authenticate through a session bus, so the unit runs this under dbus-run-session.
+"""
+
+import json
+import os
+import sys
+
+import gi
+
+gi.require_version("Flatpak", "1.0")
+from gi.repository import Flatpak, Gio, GLib  # noqa: E402
+
+LIST = os.environ.get("OCULUS_PREINSTALL_LIST", "/usr/share/oculus/preinstall.list")
+STATE = os.environ.get("OCULUS_PREINSTALL_STATE", "/var/lib/oculus/preinstall")
+STATUS = os.environ.get("OCULUS_PREINSTALL_STATUS", "/run/oculus-preinstall/status.json")
+REMOTE = os.environ.get("OCULUS_REMOTE", "oculus")
+# Tests point this at a scratch installation
+INSTALLATION = os.environ.get("OCULUS_PREINSTALL_INSTALLATION")
+
+
+def log(message):
+    print("oculus-flatpak-preinstall: " + message, file=sys.stderr, flush=True)
+
+
+def write_status(state, fraction=0.0):
+    """Replace the status file atomically. Progress is cosmetic: never fail the install over it."""
+    try:
+        os.makedirs(os.path.dirname(STATUS), exist_ok=True)
+        with open(STATUS + ".new", "w") as handle:
+            json.dump({"state": state, "fraction": round(min(max(fraction, 0.0), 1.0), 4)}, handle)
+        os.chmod(STATUS + ".new", 0o644)
+        os.replace(STATUS + ".new", STATUS)
+    except OSError as error:
+        log("could not write the status file: %s" % error)
+
+
+def mark(app):
+    open(os.path.join(STATE, app), "a").close()
+
+
+def installation():
+    if INSTALLATION:
+        return Flatpak.Installation.new_for_path(Gio.File.new_for_path(INSTALLATION), True, None)
+    return Flatpak.Installation.new_system(None)
+
+
+def installed_apps(flatpak):
+    flatpak.drop_caches(None)
+    return {ref.get_name() for ref in flatpak.list_installed_refs_by_kind(Flatpak.RefKind.APP, None)}
+
+
+def install(flatpak, apps):
+    """One transaction for all missing apps, so the progress covers the whole download, runtimes included."""
+    published = {}
+    for ref in flatpak.list_remote_refs_sync(REMOTE, None):
+        if ref.get_kind() == Flatpak.RefKind.APP and ref.get_arch() == Flatpak.get_default_arch():
+            published.setdefault(ref.get_name(), []).append(ref)
+
+    transaction = Flatpak.Transaction.new_for_installation(flatpak, None)
+    for app in apps:
+        if app not in published:
+            log("%s is not published on the %s remote" % (app, REMOTE))
+            continue
+        ref = sorted(published[app], key=lambda candidate: candidate.get_branch())[-1]
+        transaction.add_install(REMOTE, ref.format_ref(), None)
+
+    # Bytes per operation, the share already finished, and the total
+    sizes = {}
+    progress_state = {"done": 0, "total": 1}
+
+    def size_of(operation):
+        return sizes.get(operation.get_ref(), 1)
+
+    def report(current=0.0):
+        write_status("installing", (progress_state["done"] + current) / progress_state["total"])
+
+    def on_ready(transaction):
+        for operation in transaction.get_operations():
+            sizes[operation.get_ref()] = max(operation.get_download_size(), 1)
+        progress_state["total"] = max(sum(sizes.values()), 1)
+        report()
+        return True
+
+    # Operations run one after another: a new one means the previous one is over. (Not "operation-done": its flags
+    # argument is mistyped in libflatpak and PyGObject warns on every call.)
+    running = []
+
+    def on_new_operation(_transaction, operation, progress):
+        if running:
+            progress_state["done"] += size_of(running.pop())
+        running.append(operation)
+        report()
+        progress.set_update_frequency(500)
+        progress.connect("changed", lambda p: report(size_of(operation) * p.get_progress() / 100.0))
+
+    def on_operation_error(_transaction, operation, error, _details):
+        log("could not install %s: %s" % (operation.get_ref(), error.message))
+        return True  # carry on with the other apps
+
+    transaction.connect("ready", on_ready)
+    transaction.connect("new-operation", on_new_operation)
+    transaction.connect("operation-error", on_operation_error)
+    if not transaction.is_empty():
+        transaction.run(None)
+
+
+def main():
+    os.makedirs(STATE, exist_ok=True)
+    with open(LIST) as handle:
+        wanted = [line.split()[0] for line in handle if line.strip() and not line.lstrip().startswith("#")]
+    pending = [app for app in wanted if not os.path.exists(os.path.join(STATE, app))]
+    if not pending:
+        write_status("done", 1.0)
+        return 0
+
+    write_status("waiting")
+    flatpak = installation()
+    installed = installed_apps(flatpak)
+    missing = [app for app in pending if app not in installed]
+    try:
+        if missing:
+            install(flatpak, missing)
+    except GLib.Error as error:
+        log("could not install from the %s remote: %s" % (REMOTE, error.message))
+
+    installed = installed_apps(flatpak)
+    failed = []
+    for app in pending:
+        if app in installed:
+            mark(app)
+        else:
+            failed.append(app)
+
+    if failed:
+        log("still missing: " + " ".join(failed))
+        write_status("failed")
+        return 1
+    write_status("done", 1.0)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
