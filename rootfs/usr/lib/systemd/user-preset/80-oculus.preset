@@ -23,3 +23,5 @@ enable gcr-ssh-agent.socket
 enable podman.socket
 # Trust the machine's local development CA in this user's NSS database, once
 enable oculus-mkcert-user.service
+# Family requests and notifications (oculus-family)
+enable oculus-family-agent.service

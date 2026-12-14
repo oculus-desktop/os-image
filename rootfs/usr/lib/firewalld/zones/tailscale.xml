@@ -6,5 +6,7 @@
   <service name="ssh"/>
   <!-- Remote Desktop: nothing listens until it is turned on in Settings, and it asks for its own password -->
   <service name="rdp"/>
+  <!-- Parental controls between your own devices (oculus-family) -->
+  <service name="oculus-family"/>
   <forward/>
 </zone>

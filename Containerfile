@@ -53,7 +53,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
-      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-monitor oculus-contractor \
+      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-monitor oculus-contractor oculus-family \
       oculus-shortcut-overlay oculus-feedback oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; [ $rc -eq 0 ] || exit $rc \
     && rpm -qa --qf '%{NAME}\n' | sort -u > /after.txt \
@@ -215,10 +215,12 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
-      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-monitor oculus-contractor \
+      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-monitor oculus-contractor oculus-family \
       oculus-shortcut-overlay oculus-feedback oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
-    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop \
+    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'flatpak*' \
     && rpm -q --qf '%{RELEASE}' gnome-remote-desktop | grep -q '\.oculus' \
+    && rpm -q --qf '%{RELEASE}' malcontent-libs | grep -q '\.oculus' \
+    && rpm -q --qf '%{RELEASE}' flatpak | grep -q '\.oculus' \
     && /ci/check-rebuilds.sh oculus-pantheon \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
 # The upgrade takes Oculus rebuilds of Fedora packages (packages/specs/oculus-gnome-online-accounts and oculus-gvfs: Google
@@ -226,7 +228,8 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
 # alone would do nothing; their higher release (4.oculus1) wins the upgrade. gnome-settings-daemon (1.oculus1) is the
 # same: it lets the lid close action apply with an external monitor (packages/specs/oculus-gnome-settings-daemon).
 # gnome-remote-desktop must never ship as Fedora's build: only ours makes Gala lock the screen for an RDP client, so the
-# build fails if the repo does not have it yet.
+# build fails if the repo does not have it yet. The same goes for malcontent (only ours blocks a listed site's
+# subdomains) and flatpak (only ours puts the website filter into every sandbox).
 # ci/check-rebuilds.sh fails the build once Fedora has a newer version than any of our rebuilds, until packages catches up.
 
 # mise (polyglot toolchain manager, https://mise.jdx.dev) from its COPR. Installed here, not in tier 1, so the Fedora tier
@@ -370,5 +373,21 @@ RUN rpm -q tailscale oculus-tailscale >/dev/null \
     && test "$(systemctl is-enabled tailscaled.service 2>/dev/null || true)" != enabled \
     && grep -qx '\[Service\]' /usr/lib/systemd/user/com.oculusdesktop.tailscale.service \
     && test "$(systemctl --global is-enabled com.oculusdesktop.tailscale.service)" = enabled
+
+# Parental controls across devices (oculus-family). A parent's remote administrator account is refused at local screens:
+# greetd has the line in our own PAM file; login (consoles, kmscon) and su are Fedora's files, so it is added here, before
+# the first account rule (su-l includes su). Fails the build if a file changed shape.
+RUN for f in login su; do \
+        sed -i '0,/^account/s//account    requisite    pam_succeed_if.so quiet user notingroup oculus-remote-admin\naccount/' /etc/pam.d/$f \
+        && grep -q 'notingroup oculus-remote-admin' /etc/pam.d/$f || exit 1; \
+    done \
+    && grep -q 'notingroup oculus-remote-admin' /etc/pam.d/greetd \
+    && getent group oculus-remote-admin >/dev/null \
+    && test -e /usr/lib64/security/pam_oculus_family.so \
+    && grep -q pam_oculus_family /etc/pam.d/greetd \
+    && grep -q pam_oculus_family /etc/pam.d/pantheon-screenlock \
+    && grep -q pam_oculus_family /etc/pam.d/pantheon-screenlock-remote \
+    && test "$(systemctl is-enabled oculus-familyd.service)" = enabled \
+    && test "$(systemctl --global is-enabled oculus-family-agent.service)" = enabled
 
 RUN bootc container lint

@@ -78,10 +78,10 @@ See [ADR 0010](../docs/adr/0010-developer-platform.md). In short: git/gh/delta/d
 
 ## greetd integration notes (Fedora 45)
 
-- PAM: `/etc/pam.d/greetd` (user login: system-auth/postlogin, pam_selinux, pam_malcontent, keyring unlock),
+- PAM: `/etc/pam.d/greetd` (user login: system-auth/postlogin, pam_selinux, pam_oculus_family, keyring unlock),
   `greetd-greeter` (greeter session), `pantheon-screenlock` (lock-screen unlock, auth only). `with-systemd-homed`
   is enabled in the authselect profile so every stack gets `pam_systemd_home.so`. `pam_oo7` comes from the `pam_oo7`
-  package, `pam_malcontent` from `malcontent-pam`.
+  package, `pam_oculus_family` (Screen Time, also in the lock screen stacks) from `oculus-family`.
 - Keyring (oculus-desktop/oculus-keyring): with a TPM, the `oculus-keyring-pam-auth` hook moves the `login` keyring to a
   TPM-sealed key at login and `pam_oo7` is skipped for the session; without one, `pam_oo7` unlocks it with the password.
 - logind metadata: greetd puts the greeter's `start_session` env, `XDG_SEAT=seat0`, `XDG_VTNR` and `XDG_SESSION_CLASS`

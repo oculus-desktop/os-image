@@ -11,7 +11,9 @@ OUT=/run/greetd/config.toml
 mkdir -p /run/greetd
 
 has_regular_user() {
-    getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 { found = 1 } END { exit !found }' && return 0
+    # A parent's remote administrator account can't sign in here, so it doesn't count
+    remote=",$(getent group oculus-remote-admin | cut -d: -f4),"
+    getent passwd | awk -F: -v remote="$remote" '$3 >= 1000 && $3 < 60000 && !index(remote, "," $1 ",") { found = 1 } END { exit !found }' && return 0
     ls /var/lib/systemd/home/*.identity >/dev/null 2>&1
 }
 

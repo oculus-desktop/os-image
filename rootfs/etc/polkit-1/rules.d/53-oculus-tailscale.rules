@@ -9,7 +9,7 @@ polkit.addRule(function(action, subject) {
         if (/^\/usr\/libexec\/oculus-tailscale status$/.test(cmd)) {
             return polkit.Result.YES;
         }
-        if (/^\/usr\/libexec\/oculus-tailscale (enable|disable)$/.test(cmd)) {
+        if (/^\/usr\/libexec\/oculus-tailscale (enable|disable|set-server( [^ ]*)?)$/.test(cmd)) {
             return polkit.Result.AUTH_ADMIN_KEEP;
         }
     }

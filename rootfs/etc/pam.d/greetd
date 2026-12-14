@@ -16,8 +16,10 @@ auth       include     postlogin
 
 account    required    pam_sepermit.so
 account    required    pam_nologin.so
-# Screen Time limits (malcontent session limits, enforced with malcontent-timerd)
-account    required    pam_malcontent.so
+# A parent's remote administrator account (oculus-family) signs in over SSH or Remote Desktop only
+account    requisite   pam_succeed_if.so quiet user notingroup oculus-remote-admin
+# Screen Time (oculus-family): refused once today's time is up or outside the allowed hours
+account    required    pam_oculus_family.so
 account    include     system-auth
 
 password   include     system-auth
