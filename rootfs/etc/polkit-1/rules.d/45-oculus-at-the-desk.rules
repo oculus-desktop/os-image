@@ -1,0 +1,21 @@
+// Used by the rules after this one. The Remote Administrator's off-screen desktop (oculus-family) has no seat, so
+// polkit calls it remote and would ask for a password at every step: it counts as sitting at the computer. Other
+// remote logins, such as SSH, do not.
+function oculusAtDesk(subject) {
+    if (!subject.active) {
+        return false;
+    }
+    if (subject.local) {
+        return true;
+    }
+    if (!subject.isInGroup("oculus-remote-admin") || !subject.session) {
+        return false;
+    }
+    try {
+        var service = polkit.spawn(["/usr/bin/loginctl", "show-session", subject.session,
+                                    "--property=Service", "--value"]);
+        return service.trim() === "oculus-remote-desktop";
+    } catch (error) {
+        return false;
+    }
+}

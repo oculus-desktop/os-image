@@ -4,7 +4,7 @@
 polkit.addRule(function(action, subject) {
     if (action.id === "org.freedesktop.policykit.exec" &&
         action.lookup("program") === "/usr/libexec/oculus-gpu-mode" &&
-        subject.active && subject.local && subject.isInGroup("wheel")) {
+        subject.isInGroup("wheel") && oculusAtDesk(subject)) {
         var cmd = action.lookup("command_line") || "";
         if (/^\/usr\/libexec\/oculus-gpu-mode status$/.test(cmd)) {
             return polkit.Result.YES;

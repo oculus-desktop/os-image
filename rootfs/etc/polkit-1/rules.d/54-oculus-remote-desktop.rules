@@ -1,0 +1,25 @@
+// What Flatpak's own rule and the usual defaults let an administrator at the screen do without a password, for the
+// off-screen desktop too. Switching the network off is left out: it would cut the parent off.
+polkit.addRule(function(action, subject) {
+    var actions = [
+        "org.freedesktop.Flatpak.app-install", "org.freedesktop.Flatpak.runtime-install",
+        "org.freedesktop.Flatpak.app-uninstall", "org.freedesktop.Flatpak.runtime-uninstall",
+        "org.freedesktop.Flatpak.app-update", "org.freedesktop.Flatpak.runtime-update",
+        "org.freedesktop.Flatpak.modify-repo", "org.freedesktop.Flatpak.update-remote",
+        "org.freedesktop.Flatpak.appstream-update", "org.freedesktop.Flatpak.metadata-update",
+        "org.freedesktop.Flatpak.override-parental-controls-update",
+        "org.freedesktop.NetworkManager.network-control", "org.freedesktop.NetworkManager.wifi.scan",
+        "org.freedesktop.NetworkManager.settings.modify.own",
+        "org.freedesktop.color-manager.create-device", "org.freedesktop.color-manager.create-profile",
+        "org.freedesktop.color-manager.modify-device", "org.freedesktop.color-manager.modify-profile",
+        "org.freedesktop.udisks2.filesystem-mount", "org.freedesktop.udisks2.eject-media",
+        "org.freedesktop.fwupd.get-remotes", "org.freedesktop.fwupd.refresh-remote",
+        "org.freedesktop.UPower.PowerProfiles.switch-profile", "org.freedesktop.UPower.PowerProfiles.hold-profile",
+        "org.freedesktop.UPower.PowerProfiles.release-profile",
+        "org.freedesktop.login1.power-off", "org.freedesktop.login1.power-off-multiple-sessions",
+        "org.projectatomic.rpmostree1.client-management"
+    ];
+    if (actions.indexOf(action.id) >= 0 && !subject.local && subject.isInGroup("wheel") && oculusAtDesk(subject)) {
+        return polkit.Result.YES;
+    }
+});
