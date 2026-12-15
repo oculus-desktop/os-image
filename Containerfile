@@ -53,7 +53,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
-      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-monitor oculus-contractor oculus-family \
+      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-monitor oculus-contractor oculus-activity oculus-family \
       oculus-shortcut-overlay oculus-feedback oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; [ $rc -eq 0 ] || exit $rc \
     && rpm -qa --qf '%{NAME}\n' | sort -u > /after.txt \
@@ -215,7 +215,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
-      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-monitor oculus-contractor oculus-family \
+      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-monitor oculus-contractor oculus-activity oculus-family \
       oculus-shortcut-overlay oculus-feedback oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
     && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'flatpak*' \
     && rpm -q --qf '%{RELEASE}' gnome-remote-desktop | grep -q '\.oculus' \
@@ -388,6 +388,7 @@ RUN for f in login su; do \
     && grep -q pam_oculus_family /etc/pam.d/pantheon-screenlock \
     && grep -q pam_oculus_family /etc/pam.d/pantheon-screenlock-remote \
     && test "$(systemctl is-enabled oculus-familyd.service)" = enabled \
-    && test "$(systemctl --global is-enabled oculus-family-agent.service)" = enabled
+    && test "$(systemctl --global is-enabled oculus-family-agent.service)" = enabled \
+    && test "$(systemctl --global is-enabled oculus-activityd.service)" = enabled
 
 RUN bootc container lint

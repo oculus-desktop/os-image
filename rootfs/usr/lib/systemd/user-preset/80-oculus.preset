@@ -25,3 +25,5 @@ enable podman.socket
 enable oculus-mkcert-user.service
 # Family requests and notifications (oculus-family)
 enable oculus-family-agent.service
+# Watches the recently used lists from the start of a session (oculus-activity)
+enable oculus-activityd.service
