@@ -107,10 +107,11 @@ RUN dnf -y install \
 # Backends for the Printers, Sharing, Online Accounts and Wacom panels (runtime Requires of the plugs too).
 # Printers: cups + cups-pk-helper (polkit-gated changes). Sharing: per-user rygel (DLNA). Online Accounts:
 # evolution-data-server sources plus Fedora's gnome-online-accounts for OAuth providers (Google, Microsoft).
+# evolution-ews-core lets those EDS daemons serve Exchange and Microsoft 365 calendars and contacts.
 # gvfs-goa mounts GOA Files (OneDrive) in Files and the file chooser. Remote Desktop: gnome-remote-desktop, replaced by
 # the Oculus rebuild in tier 2 and off until the user turns it on in Sharing.
 RUN dnf -y install \
-      cups cups-pk-helper rygel evolution-data-server gnome-online-accounts gnome-online-accounts-gtk gvfs-goa libwacom \
+      cups cups-pk-helper rygel evolution-data-server evolution-ews-core gnome-online-accounts gnome-online-accounts-gtk gvfs-goa libwacom \
       gnome-remote-desktop \
     && dnf clean all
 
