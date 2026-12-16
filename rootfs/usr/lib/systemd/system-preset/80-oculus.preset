@@ -38,3 +38,4 @@ enable nvidia-powerd.service
 # Developer platform
 enable oculus-mkcert-ca.service
 enable pcscd.socket
+enable oculus-encrypt-finish.service

@@ -1,0 +1,82 @@
+#!/bin/sh
+# oculus.encrypt=<filesystem UUID>:<UUID the encrypted volume will get>
+#
+# Runs before the system volume is mounted. Nothing is changed until a passphrase was typed twice, and every
+# failure up to then boots the computer as it was. The rest of the encryption happens in the running system.
+
+run=/run/oculus-disks
+mkdir -p "$run"
+chmod 755 "$run"
+
+spec=
+for argument in $(cat /proc/cmdline); do
+    case $argument in oculus.encrypt=*) spec=${argument#oculus.encrypt=} ;; esac
+done
+filesystem=${spec%:*}
+volume=${spec#*:}
+[ -n "$filesystem" ] && [ -n "$volume" ] || exit 0
+
+give_up() {
+    echo "$1" > "$run/root.failed"
+    echo "oculus-encrypt-root: $1" > /dev/kmsg
+    exit 0
+}
+
+ask() {
+    systemd-ask-password --timeout=0 --id=oculus-encrypt "$1"
+}
+
+keep_key() {
+    (umask 077 && printf %s "$1" > "$run/root.key")
+}
+
+udevadm settle --timeout=60
+
+# Already encrypted: power was lost before the running system added rd.luks.name. Only unlock it.
+if [ -e "/dev/disk/by-uuid/$volume" ]; then
+    [ -e /dev/mapper/oculus-root ] && exit 0
+    while true; do
+        passphrase=$(ask "Passphrase for the system volume:") || exit 1
+        printf %s "$passphrase" | cryptsetup open --key-file - "/dev/disk/by-uuid/$volume" oculus-root && break
+    done
+    keep_key "$passphrase"
+    exit 0
+fi
+
+device=$(blkid -U "$filesystem") || give_up "the system volume was not found"
+type=$(blkid -o value -s TYPE "$device")
+case $type in btrfs | ext4) ;; *) give_up "a $type system volume cannot be encrypted" ;; esac
+
+while true; do
+    passphrase=$(ask "New passphrase to encrypt this computer (leave empty to skip):") || give_up "no passphrase"
+    [ -n "$passphrase" ] || give_up "skipped"
+    again=$(ask "Type the passphrase again:") || give_up "no passphrase"
+    [ "$passphrase" = "$again" ] && break
+done
+
+# cryptsetup refuses a volume that also looks like something else
+extra=$(wipefs --noheadings --output TYPE --no-act "$device" | grep -vx "$type")
+[ -z "$extra" ] || give_up "the system volume carries traces of an earlier format"
+
+# Make room for the encryption header at the end
+size=$(blockdev --getsize64 "$device")
+if [ "$type" = btrfs ]; then
+    mount_point=$(mktemp -d /run/oculus-encrypt.XXXXXX)
+    mount -t btrfs "$device" "$mount_point" || give_up "the system volume could not be opened"
+    if ! btrfs filesystem resize -32M "$mount_point"; then
+        umount "$mount_point"
+        give_up "there is not enough free space"
+    fi
+    umount "$mount_point" || give_up "the system volume stayed in use"
+else
+    e2fsck -f -p "$device"
+    [ $? -le 1 ] || give_up "the system volume needs repair"
+    resize2fs "$device" "$(((size - 33554432) / 1024))K" || give_up "there is not enough free space"
+fi
+
+printf %s "$passphrase" | cryptsetup reencrypt --encrypt --init-only --type luks2 --uuid "$volume" \
+    --reduce-device-size 32M --batch-mode --key-file - "$device" \
+    || give_up "encryption could not be started"
+
+keep_key "$passphrase"
+printf %s "$passphrase" | cryptsetup open --key-file - "$device" oculus-root
