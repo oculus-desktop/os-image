@@ -287,6 +287,17 @@ RUN mkdir -p /etc/dconf/profile \
     && systemctl --global preset-all --preset-mode=enable-only \
     && systemctl mask flatpak-add-fedora-repos.service
 
+# Fedora's install counter (rpm-ostree-countme): repo files with the Fedora release in the metalink URLs, seen only by
+# that unit (rpm-ostree-countme.service.d/10-oculus.conf). Fails the build if Fedora's repo files change shape.
+RUN fedora="$(. /usr/lib/os-release && echo "$BASE_VERSION_ID")" && test -n "$fedora" \
+    && mkdir -p /usr/lib/oculus/countme-repos \
+    && cp /usr/share/dnf5/repos.d/*.repo /usr/lib/oculus/countme-repos/ \
+    && sed -i "/^metalink=/s/\$releasever/$fedora/g" /usr/lib/oculus/countme-repos/*.repo \
+    && grep -qx "metalink=.*repo=fedora-$fedora&arch=.*" /usr/lib/oculus/countme-repos/fedora.repo \
+    && grep -qx "metalink=.*repo=updates-released-f$fedora&arch=.*" /usr/lib/oculus/countme-repos/fedora-updates.repo \
+    && grep -qx 'countme=1' /usr/lib/oculus/countme-repos/fedora.repo \
+    && grep -qx 'countme=1' /usr/lib/oculus/countme-repos/fedora-updates.repo
+
 # The only preinstalled Flatpak remote is Oculus Apps (/etc/flatpak/remotes.d/oculus.flatpakrepo). The browser and the
 # other default apps are downloaded from it on first boot (oculus-flatpak-preinstall). Fedora and Flathub definitions are
 # in /usr/share/oculus/remotes/ and are only added when the user switches them on in Software.
