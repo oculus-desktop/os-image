@@ -321,6 +321,7 @@ RUN test "$(readlink /etc/firewalld/firewalld.conf)" = firewalld-workstation.con
 # ---------------------------------------------------------------------------
 # 5. Initramfs: bake the oculus Plymouth theme (Theme=oculus in /etc/plymouth/plymouthd.conf) into the bootc initrd
 # ---------------------------------------------------------------------------
+# The installer can encrypt the root with a key only the TPM holds, so the initramfs must be able to unlock that.
 # bootc keeps the initramfs next to the kernel in /usr/lib/modules; the base image's dracut config already
 # sets hostonly=no and the ostree/bootc modules. Fail the build if the theme did not make it in.
 # --reproducible + SOURCE_DATE_EPOCH make the initramfs byte-identical for identical inputs, so a build that did not
@@ -331,7 +332,9 @@ RUN kver="$(cd /usr/lib/modules && echo *)" \
     && dracut --reproducible --force --kver "$kver" "/usr/lib/modules/$kver/initramfs.img" \
     && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'usr/share/plymouth/themes/oculus/oculus.plymouth' \
     && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'Plymouth.ttf -> /usr/share/fonts/rsms-inter-fonts/Inter-Regular.ttf' \
-    && grep -q '^Theme=oculus' /etc/plymouth/plymouthd.conf
+    && grep -q '^Theme=oculus' /etc/plymouth/plymouthd.conf \
+    && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'usr/bin/systemd-cryptsetup$' \
+    && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'cryptsetup/libcryptsetup-token-systemd-tpm2\.so$'
 
 # ---------------------------------------------------------------------------
 # 6. Final validation
