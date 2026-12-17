@@ -344,7 +344,9 @@ RUN kver="$(cd /usr/lib/modules && echo *)" \
 RUN missing="$(grep -vE '^\s*(#|$)' /usr/share/oculus/required-packages.txt | while read -r p; do rpm -q --quiet "$p" || echo "$p"; done)" \
     && if [ -n "$missing" ]; then echo "missing required Oculus packages: $missing" >&2; exit 1; fi \
     && foreign="$(rpm -qa --qf '%{NAME}\n' | grep -E '^(pantheon-|elementary-|switchboard|wingpanel|gala$|sideload$|plank|xdg-desktop-portal-pantheon)' || true)" \
-    && if [ -n "$foreign" ]; then echo "non-Oculus Pantheon packages installed: $foreign" >&2; exit 1; fi
+    && if [ -n "$foreign" ]; then echo "non-Oculus Pantheon packages installed: $foreign" >&2; exit 1; fi \
+    && devel="$(rpm -qa --qf '%{NAME}\n' | grep -- '-devel$' || true)" \
+    && if [ -n "$devel" ]; then echo "development packages installed (a runtime package probably ships a .pc file): $devel" >&2; exit 1; fi
 
 # NVIDIA: the modules must exist for the image kernel, match the userspace version and be signed by Universal Blue.
 RUN kver="$(cd /usr/lib/modules && echo *)" \
