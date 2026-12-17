@@ -3,8 +3,8 @@
 # (ghcr.io/ublue-os/akmods-nvidia-open, signed with their key, which Easy Anti-Cheat accepts): the image uses the
 # kernel those modules were built for, which can trail Fedora's newest kernel by a few days. Writes key=value lines
 # to $GITHUB_OUTPUT (or stdout):
-#   nvidia_version, kernel_version, newest_kernel, held_back, changed (true|false), base_digest, nvidia_akmods
-#   (nvidia_akmods: the akmods image pinned by digest, passed to the build as NVIDIA_AKMODS)
+#   nvidia_version, kernel_version, newest_kernel, held_back, changed (true|false), base_digest, nvidia_akmods,
+#   ublue_akmods (the akmods images pinned by digest, passed to the build as NVIDIA_AKMODS and UBLUE_AKMODS)
 # Usage: ci-select.sh <image-ref>
 # Env:   FEDORA_VERSION (default 45), AKMODS_FLAVOR (ublue kernel flavor, default main = stock Fedora kernel)
 set -euo pipefail
@@ -23,6 +23,11 @@ nvidia="$(jq -r '.Labels["io.github.ublue-os.akmods.fingerprint-inputs"] // empt
 [ -n "$digest" ] && [ -n "$kernel" ] && [ -n "$nvidia" ] \
     || { echo "cannot read kernel/driver from $akmods_repo:$flavor-$fedora (digest=$digest kernel=$kernel nvidia=$nvidia)" >&2; exit 1; }
 echo "Universal Blue akmods: NVIDIA $nvidia for kernel $kernel ($digest)" >&2
+
+# The gaming hardware modules for that same kernel; Universal Blue tags every build with the kernel's name
+drivers_repo="ghcr.io/ublue-os/akmods"
+drivers_digest="$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://$drivers_repo:$flavor-$fedora-$kernel")" \
+    || { echo "no $drivers_repo build for kernel $kernel" >&2; exit 1; }
 
 base="quay.io/fedora/fedora-bootc:$fedora"
 podman pull -q "$base" >/dev/null
@@ -48,4 +53,5 @@ changed=false
     echo "nvidia_version=$nvidia"; echo "kernel_version=$kernel"; echo "newest_kernel=$newest"
     echo "held_back=$held"; echo "changed=$changed"; echo "base_digest=$base_digest"
     echo "nvidia_akmods=$akmods_repo@$digest"
+    echo "ublue_akmods=$drivers_repo@$drivers_digest"
 } >> "$out"

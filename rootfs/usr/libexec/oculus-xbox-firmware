@@ -1,0 +1,42 @@
+#!/bin/bash
+# Download the firmware of the Xbox wireless adapter from Microsoft's Windows Update catalog. We may not redistribute
+# it, so it is fetched on the user's machine after they accept Microsoft's Terms of Use (Settings > Game Controllers).
+# Usage: oculus-xbox-firmware download     (as root, through pkexec)
+# The kernel finds it through the firmware_class.path kernel argument (bootc/kargs.d/20-oculus-firmware.toml).
+# URLs and checksums are xone's install/firmware.sh.
+set -euo pipefail
+[ "${1:-}" = download ] && [ "$#" -eq 1 ] || { echo "usage: oculus-xbox-firmware download" >&2; exit 2; }
+dir="${OCULUS_FIRMWARE_DIR:-/var/lib/oculus/firmware}"
+base=https://catalog.s.download.windowsupdate.com
+# product id, file in the cabinet, sha256, path
+files='
+02e6 FW_ACC_00U.bin 080ce4091e53a4ef3e5fe29939f51fd91f46d6a88be6d67eb6e99a5723b3a223 d/msdownload/update/driver/drvs/2017/03/2ea9591b-f751-442c-80ce-8f4692cdc67b_6b555a3a288153cf04aec6e03cba360afe2fce34.cab
+02fe FW_ACC_00U.bin 48084d9fa53b9bb04358f3bb127b7495dc8f7bb0b3ca1437bd24ef2b6eabdf66 c/msdownload/update/driver/drvs/2017/07/1cd6a87c-623f-4407-a52d-c31be49e925c_e19f60808bdcbfbd3c3df6be3e71ffc52e43261e.cab
+02f9 FW_ACC_CL.bin 0023a7bae02974834500c665a281e25b1ba52c9226c84989f9084fa5ce591d9b c/msdownload/update/driver/drvs/2017/06/1dbd7cb4-53bc-4857-a5b0-5955c8acaf71_9081931e7d664429a93ffda0db41b7545b7ac257.cab
+091e FW_ACC_BR.bin e2710daf81e7b36d35985348f68a81d18bc537a2b0c508ffdfde6ac3eae1bad7 d/msdownload/update/driver/drvs/2017/08/aeff215c-3bc4-4d36-a3ea-e14bfa8fa9d2_e58550c4f74a27e51e5cb6868b10ff633fa77164.cab
+'
+mkdir -p "$dir"
+tmp="$(mktemp -d "$dir/.download.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+
+while read -r pid name sum path; do
+    [ -n "$pid" ] || continue
+    curl -fsSL --proto '=https' --retry 3 -o "$tmp/driver.cab" "$base/$path"
+    # Only the one file, to stdout: nothing in the cabinet chooses a path on this system
+    bsdtar -xOf "$tmp/driver.cab" "$name" > "$tmp/$pid"
+    echo "$sum  $tmp/$pid" | sha256sum -c --quiet - >&2 \
+        || { echo "the firmware for $pid is not the expected file" >&2; exit 1; }
+done <<<"$files"
+
+# All of them checked: move them into place
+for f in "$tmp"/????; do
+    install -m 0644 "$f" "$dir/xone_dongle_$(basename "$f").bin"
+done
+command -v restorecon >/dev/null && restorecon -R "$dir" 2>/dev/null || true
+
+# An adapter already plugged in failed to start without it: probe it again
+drv=/sys/bus/usb/drivers/xone-dongle
+for i in "$drv"/*:*; do
+    [ -e "$i" ] || continue
+    echo "$(basename "$i")" > "$drv/unbind" && echo "$(basename "$i")" > "$drv/bind" || true
+done

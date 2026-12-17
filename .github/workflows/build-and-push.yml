@@ -65,6 +65,8 @@ jobs:
           tests/test-keyring-tpm.sh
           tests/test-rebuild-guard.sh
           tests/test-sign-image.sh
+          tests/test-xbox-firmware.sh
+          tests/test-mok-status.sh
 
       # NVIDIA driver and kernel come from Universal Blue's akmods image (their signed modules, which Easy Anti-Cheat
       # accepts). The kernel is held back while their modules trail Fedora's newest kernel.
@@ -109,6 +111,7 @@ jobs:
           KERNEL_VERSION: ${{ steps.select.outputs.kernel_version }}
           NVIDIA_VERSION: ${{ steps.select.outputs.nvidia_version }}
           NVIDIA_AKMODS: ${{ steps.select.outputs.nvidia_akmods }}
+          UBLUE_AKMODS: ${{ steps.select.outputs.ublue_akmods }}
           BASE_DIGEST: ${{ steps.select.outputs.base_digest }}
           FORCE: ${{ inputs.force_rebuild && '1' || '' }}
         run: |
@@ -124,6 +127,7 @@ jobs:
                 --build-arg "KERNEL_VERSION=${{ steps.select.outputs.kernel_version }}"
                 --build-arg "NVIDIA_VERSION=${{ steps.select.outputs.nvidia_version }}"
                 --build-arg "NVIDIA_AKMODS=${{ steps.select.outputs.nvidia_akmods }}"
+                --build-arg "UBLUE_AKMODS=${{ steps.select.outputs.ublue_akmods }}"
                 --label "org.oculus.base.digest=${{ steps.select.outputs.base_digest }}")
           [ -z "${{ steps.tier.outputs.tier }}" ] || args+=(--build-arg "FEDORA_TIER=${{ steps.tier.outputs.tier }}")
           podman build "${args[@]}" -t "$IMAGE:ci" .

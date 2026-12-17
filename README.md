@@ -66,6 +66,12 @@ See [ADR 0010](../docs/adr/0010-developer-platform.md). In short: git/gh/delta/d
 `https://*.localhost`; user `podman.socket` with `DOCKER_HOST`/Testcontainers variables exported by `oculus-session-env.service`;
 `oculus-dev doctor` checks all of it. `oculus-dev sdk` installs the app SDK and Flatpak Builder from Oculus Apps. Test: `tests/test-dev-tooling.sh`.
 
+## Gaming hardware drivers
+`drivers/install.sh` installs Universal Blue's prebuilt `xone`, `xpadneo`, `openrazer` and `v4l2loopback` modules,
+signed with the same key as the NVIDIA ones; CI picks them by digest for the same kernel (`UBLUE_AKMODS`).
+`oculus-nvidia-mok` asks for the Secure Boot approval only when such hardware is present. The Xbox wireless adapter's
+firmware is not in the image; `oculus-xbox-firmware` downloads it on the user's request (docs ADR 0013).
+
 ## System services behind the settings panels
 
 | Panel | Backend | Image package |

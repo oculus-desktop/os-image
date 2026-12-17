@@ -30,6 +30,7 @@ enable oculus-flatpak-extensions.path
 enable cups.socket
 enable switcheroo-control.service
 enable oculus-nvidia-mok-check.service
+enable oculus-virtual-camera.service
 enable oculus-gpu-mode-status.service
 enable nvidia-suspend.service
 enable nvidia-resume.service

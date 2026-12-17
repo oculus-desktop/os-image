@@ -20,3 +20,6 @@
 ; PIN sign-in: greetd and its greeter talk to oculus-pin.socket (see oculus-desktop/oculus-keyring).
 (filecon "/run/oculus-pin\.sock" socket (system_u object_r xdm_var_run_t ((s0) (s0))))
 (allow xdm_t unconfined_service_t (unix_stream_socket (connectto)))
+
+; Downloaded firmware the kernel reads (firmware_class.path), labelled like /usr/lib/firmware.
+(filecon "/var/lib/oculus/firmware(/.*)?" any (system_u object_r lib_t ((s0) (s0))))

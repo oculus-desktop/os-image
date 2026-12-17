@@ -1,0 +1,8 @@
+#!/bin/sh
+# Move an Xbox wireless adapter from mt76x2u to xone (82-oculus-xbox-dongle.rules).
+# Usage: oculus-xbox-dongle-bind <usb interface, e.g. 1-2:1.0>
+set -e
+# If xone cannot load (Secure Boot without the key), leave the device as it is
+modprobe xone_dongle
+echo "$1" > /sys/bus/usb/drivers/mt76x2u/unbind
+echo "$1" > /sys/bus/usb/drivers/xone-dongle/bind

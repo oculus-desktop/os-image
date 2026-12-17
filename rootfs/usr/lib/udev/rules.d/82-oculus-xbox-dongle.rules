@@ -1,0 +1,3 @@
+# Oculus Desktop: the Xbox wireless adapter is a MediaTek Wi-Fi chip, so the in-kernel mt76x2u driver also claims it.
+# Hand just these devices to xone.
+ACTION=="bind", SUBSYSTEM=="usb", DRIVER=="mt76x2u", ATTRS{idVendor}=="045e", RUN+="/usr/libexec/oculus-xbox-dongle-bind %k"

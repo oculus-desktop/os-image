@@ -9,7 +9,7 @@
 #
 # Outputs (GITHUB_OUTPUT): tier (image@digest to pass as FEDORA_TIER, empty = build tier 1 inside the final build),
 #                          tier_rebuilt (true|false)
-# Env: IMAGE, CHANNEL (latest|dev), CAN_PUSH (1|""), KERNEL_VERSION, NVIDIA_VERSION, NVIDIA_AKMODS (akmods image@digest),
+# Env: IMAGE, CHANNEL (latest|dev), CAN_PUSH (1|""), KERNEL_VERSION, NVIDIA_VERSION, NVIDIA_AKMODS, UBLUE_AKMODS (akmods images@digest),
 #      AUTHFILE (registry auth file for rechunk), BASE_DIGEST, FORCE (1 = always rebuild)
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$here/.."
@@ -24,7 +24,8 @@ fi
 # Tier-1 section: from the closure probe up to tier 2
 section="$(awk '/^FROM base AS closure-probe/{on=1} /^# TIER 2/{on=0} on' "$root/Containerfile")"
 [ -n "$section" ] || { echo "cannot find the tier-1 section of the Containerfile" >&2; exit 1; }
-intent="$( { printf '%s\n' "$section" "$BASE_DIGEST" "$KERNEL_VERSION" "$NVIDIA_VERSION" "${NVIDIA_AKMODS:?}"
+intent="$( { printf '%s\n' "$section" "$BASE_DIGEST" "$KERNEL_VERSION" "$NVIDIA_VERSION" "${NVIDIA_AKMODS:?}" "${UBLUE_AKMODS:?}"
+             cat "$root/drivers/install.sh"
              cat "$root/nvidia/pin-kernel.sh" "$root/nvidia/install-userspace.sh" "$root/nvidia/lib.sh" \
                 "$root/nvidia/akmods-ublue.der" "$root/nvidia/oculus-module-signing.der"; } | fp)"
 echo "tier 1 intent fingerprint: $intent" >&2
@@ -52,6 +53,7 @@ echo "rebuilding tier 1: $reason" >&2
 args=(--pull=always --target fedora-tier
       --build-arg "KERNEL_VERSION=$KERNEL_VERSION" --build-arg "NVIDIA_VERSION=$NVIDIA_VERSION"
       --build-arg "NVIDIA_AKMODS=$NVIDIA_AKMODS"
+      --build-arg "UBLUE_AKMODS=$UBLUE_AKMODS"
       --label "org.oculus.tier1.intent=$intent" --label "org.oculus.base.digest=$BASE_DIGEST")
 podman build "${args[@]}" -t "$repo:ci" "$root" >&2
 # Regroup by package and publish, following the published tier: a Fedora update then re-ships only the packages that

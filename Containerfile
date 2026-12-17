@@ -10,6 +10,9 @@ ARG NVIDIA_AKMODS=ghcr.io/ublue-os/akmods-nvidia-open:main-${FEDORA_VERSION}
 # KERNEL_VERSION (optional) asserts the image kernel (the /usr/lib/modules name, e.g. 7.3.8-300.fc45.x86_64); it
 # must equal the kernel the akmods were built for, which is what the image uses when this is empty.
 ARG KERNEL_VERSION=
+# UBLUE_AKMODS: Universal Blue's prebuilt gaming hardware modules (drivers/install.sh), for the same kernel as
+# NVIDIA_AKMODS. CI passes it by digest.
+ARG UBLUE_AKMODS=ghcr.io/ublue-os/akmods:main-${FEDORA_VERSION}
 # NVIDIA_VERSION (optional) asserts the driver version of the akmods (CI sets it for the image labels).
 ARG NVIDIA_VERSION=
 # FEDORA_TIER: where tier 1 (Fedora, RPM Fusion, NVIDIA userspace and modules) comes from. The default builds it here
@@ -22,6 +25,7 @@ FROM ${PANTHEON_REPO_IMAGE} AS pantheon-repo
 #    the one the kmod was built for. Shared by every later stage so they always see the same kernel.
 # ---------------------------------------------------------------------------
 FROM ${NVIDIA_AKMODS} AS nvidia-out
+FROM ${UBLUE_AKMODS} AS drivers-out
 
 FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION} AS base
 ARG KERNEL_VERSION
@@ -97,7 +101,7 @@ RUN --mount=type=bind,from=closure-probe,source=/closure.txt,target=/closure.txt
 # games request the Performance profile (see ADR 0007); localsearch is the file index behind Slingshot file search and bc powers its calculator. /usr is read-only at runtime,
 # so every locale a user may pick must be baked in here (see docs: Locales).
 RUN dnf -y install \
-      firewalld chrony upower tuned tuned-ppd gamemode steam-devices localsearch bc accountsservice iio-sensor-proxy \
+      firewalld chrony upower tuned tuned-ppd gamemode steam-devices bsdtar localsearch bc accountsservice iio-sensor-proxy \
       glibc-langpack-en glibc-langpack-de glibc-langpack-fr glibc-langpack-es glibc-langpack-it \
       glibc-langpack-pt glibc-langpack-nl glibc-langpack-pl glibc-langpack-ru glibc-langpack-uk \
       glibc-langpack-tr glibc-langpack-sv glibc-langpack-ja glibc-langpack-ko glibc-langpack-zh \
@@ -174,6 +178,15 @@ RUN dnf -y install \
 RUN --mount=type=bind,source=nvidia,target=/nvidia \
     --mount=type=bind,from=nvidia-out,source=/rpms,target=/nvidia-out \
     /nvidia/install-userspace.sh /nvidia-out
+
+# ---------------------------------------------------------------------------
+# 3c. Gaming hardware modules (Xbox pads and wireless adapter, Razer keyboards and mice, virtual camera), prebuilt
+#     and signed by Universal Blue. Like NVIDIA's, they load only for matching hardware (v4l2loopback at boot).
+# ---------------------------------------------------------------------------
+RUN --mount=type=bind,source=drivers,target=/drivers \
+    --mount=type=bind,source=nvidia,target=/nvidia \
+    --mount=type=bind,from=drivers-out,source=/rpms,target=/drivers-out \
+    /drivers/install.sh /drivers-out
 
 # switcheroo-control lets the compositor and apps pick the right GPU on hybrid (Optimus/PRIME) laptops.
 RUN dnf -y install switcheroo-control mokutil && dnf clean all

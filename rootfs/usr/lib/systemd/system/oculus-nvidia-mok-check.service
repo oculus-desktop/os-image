@@ -1,5 +1,5 @@
 [Unit]
-Description=Check Secure Boot enrollment for the bundled NVIDIA kernel modules
+Description=Check Secure Boot enrollment for the bundled kernel modules
 Documentation=file:///usr/share/oculus/secureboot/README
 ConditionPathExists=/sys/firmware/efi
 After=local-fs.target

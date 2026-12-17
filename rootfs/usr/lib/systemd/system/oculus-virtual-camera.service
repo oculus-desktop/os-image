@@ -1,0 +1,11 @@
+[Unit]
+Description=Load the virtual camera driver
+# Secure Boot refuses it until the user approves the key (Settings > Sharing), which must not leave a failed unit
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/sbin/modprobe v4l2loopback
+
+[Install]
+WantedBy=multi-user.target

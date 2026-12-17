@@ -1,19 +1,23 @@
 #!/bin/bash
-# Oculus Desktop: Secure Boot enrollment of the key that signs the bundled NVIDIA kernel modules. The modules are
-# Universal Blue's prebuilt akmods, signed with their key ("ublue kernel"), which Easy Anti-Cheat recognises.
-# Machines that enrolled the earlier Oculus module-signing key get that key's removal queued as well.
-#   oculus-nvidia-mok check    write /run/oculus/mok-status.json (runs at every boot and on GPU hotplug)
+# Oculus Desktop: Secure Boot enrollment of the key that signs the bundled kernel modules (NVIDIA graphics, and the
+# gaming hardware drivers of os-image/drivers/). The modules are Universal Blue's prebuilt akmods, signed with their
+# key ("ublue kernel"), which Easy Anti-Cheat recognises. The user is only asked when the machine has hardware that
+# needs one of them. Machines that enrolled the earlier Oculus module-signing key get that key's removal queued as well.
+#   oculus-nvidia-mok check    write /run/oculus/mok-status.json (at every boot and when such hardware appears)
 #   oculus-nvidia-mok enroll   queue the key for MokManager (run through pkexec by System Settings). The password
 #                              MokManager asks for is the fixed, public one below: it only proves that someone is at the
 #                              keyboard during boot, and nothing remembers or hides it. Same approach as Universal Blue.
 # On a machine that has not finished first-run setup, `check` queues the key by itself, so the setup wizard
 # only has to tell the user what to do at the next restart.
 # Status values:
-#   not-needed          Secure Boot is off, no NVIDIA GPU, or modules are not signed
+#   not-needed          Secure Boot is off, or no hardware here needs one of the modules
 #   enrolled            the key is already trusted by the firmware
-#   needs-enrollment    Secure Boot + NVIDIA GPU + key not enrolled: the user should enroll it
+#   needs-enrollment    Secure Boot + such hardware + key not enrolled: the user should enroll it
 #   pending-reboot      an enrollment (and/or removal of the old Oculus key) is queued; finish it in MokManager on the
 #                       next boot
+# "reasons" lists that hardware: nvidia, razer, xbox-dongle.
+# "key" says whether the modules can load at all, for the virtual camera, which needs no hardware (Settings > Sharing
+# offers the approval): not-required (no Secure Boot) | enrolled | queued | missing.
 # "legacy_key" in the status file: none | enrolled (removal could not be queued) | pending-removal.
 set -euo pipefail
 
@@ -22,20 +26,48 @@ set -euo pipefail
 # This is Universal Blue's published password; the removal request for the old key uses the same one, so a single
 # password covers everything MokManager asks for.
 PASSWORD=universalblue
-CERT=/usr/share/oculus/secureboot/akmods-ublue.der
-LEGACY_CERT=/usr/share/oculus/secureboot/legacy/oculus-module-signing.der
+# OCULUS_ROOT is for tests (tests/test-mok-status.sh); pkexec clears the environment
+ROOT="${OCULUS_ROOT:-}"
+CERT="$ROOT/usr/share/oculus/secureboot/akmods-ublue.der"
+LEGACY_CERT="$ROOT/usr/share/oculus/secureboot/legacy/oculus-module-signing.der"
 LEGACY_NAME="Oculus Desktop Module Signing"
 SIGNER_NAME="ublue kernel"
-STATUS=/run/oculus/mok-status.json
-STATE=/var/lib/oculus/mok-state.json
+STATUS="$ROOT/run/oculus/mok-status.json"
 
 has_nvidia_gpu() {
     local d
-    for d in /sys/bus/pci/devices/*; do
+    for d in "$ROOT"/sys/bus/pci/devices/*; do
         [ "$(cat "$d/vendor" 2>/dev/null)" = 0x10de ] || continue
         case "$(cat "$d/class" 2>/dev/null)" in 0x03*) return 0 ;; esac
     done
     return 1
+}
+
+# A Razer keyboard or mouse that OpenRazer drives (headsets and accessories are blacklisted)
+has_razer_input() {
+    local d
+    for d in "$ROOT"/sys/bus/hid/devices/*:1532:*; do
+        [ -r "$d/modalias" ] || continue
+        grep -qE '^razer(kbd|mouse)$' <<<"$(modprobe -R "$(cat "$d/modalias")" 2>/dev/null || true)" && return 0
+    done
+    return 1
+}
+
+has_xbox_dongle() {
+    local d
+    for d in "$ROOT"/sys/bus/usb/devices/*; do
+        [ "$(cat "$d/idVendor" 2>/dev/null)" = 045e ] || continue
+        case "$(cat "$d/idProduct" 2>/dev/null)" in 02e6|02fe|02f9|091e) return 0 ;; esac
+    done
+    return 1
+}
+
+reasons() {
+    if has_nvidia_gpu && [ "$(jq -r .modules_signed "$ROOT/usr/share/oculus/versions.json" 2>/dev/null)" = true ]; then
+        echo nvidia
+    fi
+    if has_razer_input; then echo razer; fi
+    if has_xbox_dongle; then echo xbox-dongle; fi
 }
 
 # mokutil exits non-zero for answers like "already enrolled", and with pipefail a `mokutil | grep -q` pipeline then fails
@@ -45,12 +77,16 @@ mok() { mokutil "$@" 2>/dev/null || true; }
 secure_boot_enabled() { grep -qi 'SecureBoot enabled' <<<"$(mok --sb-state)"; }
 
 legacy_state=none
+key=not-required
+why=
 write_status() {
     local status="$1"
     mkdir -p "$(dirname "$STATUS")"
-    printf '{"status":"%s","secure_boot":%s,"nvidia_gpu":%s,"legacy_key":"%s"}\n' "$status" \
-        "$(secure_boot_enabled && echo true || echo false)" "$(has_nvidia_gpu && echo true || echo false)" \
-        "$legacy_state" > "$STATUS.tmp"
+    jq -cn --arg status "$status" --arg why "$why" --arg key "$key" --arg legacy "$legacy_state" \
+        --argjson sb "$(secure_boot_enabled && echo true || echo false)" \
+        --argjson gpu "$(has_nvidia_gpu && echo true || echo false)" \
+        '{status: $status, reasons: ($why | split("\n") | map(select(. != ""))), key: $key, secure_boot: $sb,
+          nvidia_gpu: $gpu, legacy_key: $legacy}' > "$STATUS.tmp"
     mv "$STATUS.tmp" "$STATUS"
 }
 
@@ -71,24 +107,28 @@ retire_legacy_key() {
 
 case "${1:-}" in
 check)
-    # The old key was only ever enrolled on machines with an NVIDIA GPU, and the Settings text that explains the
-    # MokManager steps is about NVIDIA graphics, so removal is only queued there.
-    if [ -d /sys/firmware/efi ] && secure_boot_enabled && has_nvidia_gpu; then retire_legacy_key; fi
-    if [ ! -d /sys/firmware/efi ] || [ ! -r "$CERT" ] || ! secure_boot_enabled || ! has_nvidia_gpu \
-       || [ "$(jq -r .modules_signed /usr/share/oculus/versions.json 2>/dev/null)" != true ]; then
-        # A queued removal still needs the reboot, so say so even when there is nothing else to enroll
-        if [ "$legacy_state" = pending-removal ]; then write_status pending-reboot; else write_status not-needed; fi
-    elif grep -qi 'already enrolled' <<<"$(mok --test-key "$CERT")"; then
-        if [ "$legacy_state" = pending-removal ]; then write_status pending-reboot; else write_status enrolled; fi
-    elif grep -q "$SIGNER_NAME" <<<"$(mok --list-new)"; then
-        write_status pending-reboot
-    elif [ ! -e /var/lib/oculus/initial-setup.done ] || [ "$legacy_state" != none ]; then
-        # A machine that trusted the old Oculus key is moved over without asking again: one reboot does both
-        # (also first boot after an install, or an upgrade that created the system before this existed)
+    # The old key was only ever enrolled on machines with an NVIDIA GPU, so removal is only queued there.
+    if [ -d "$ROOT/sys/firmware/efi" ] && secure_boot_enabled && has_nvidia_gpu; then retire_legacy_key; fi
+    why="$(reasons)"
+    if [ -d "$ROOT/sys/firmware/efi" ] && [ -r "$CERT" ] && secure_boot_enabled; then
+        if grep -qi 'already enrolled' <<<"$(mok --test-key "$CERT")"; then key=enrolled
+        elif grep -q "$SIGNER_NAME" <<<"$(mok --list-new)"; then key=queued
+        else key=missing
+        fi
+    fi
+
+    # A machine that has not finished first-run setup, or that trusted the old Oculus key, gets the key queued without
+    # asking: one reboot does everything
+    if [ "$key" = missing ] && [ -n "$why" ] \
+       && { [ ! -e "$ROOT/var/lib/oculus/initial-setup.done" ] || [ "$legacy_state" != none ]; }; then
         queue_key
-        write_status pending-reboot
-    else
-        write_status needs-enrollment
+        key=queued
+    fi
+
+    if [ "$key" = queued ] || [ "$legacy_state" = pending-removal ]; then write_status pending-reboot
+    elif [ "$key" = not-required ] || [ -z "$why" ]; then write_status not-needed
+    elif [ "$key" = enrolled ]; then write_status enrolled
+    else write_status needs-enrollment
     fi
     ;;
 enroll)
