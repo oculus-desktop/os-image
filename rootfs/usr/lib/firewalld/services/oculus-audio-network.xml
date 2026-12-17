@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>Audio sharing</short>
+  <description>Lets your other devices listen to this computer's audio or play to it, over the sound system's network protocol. Used only in the Tailscale zone.</description>
+  <port protocol="tcp" port="4713"/>
+</service>

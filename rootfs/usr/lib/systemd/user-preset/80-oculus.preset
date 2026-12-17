@@ -29,3 +29,6 @@ enable oculus-family-agent.service
 enable oculus-activityd.service
 # Listens to what is playing while a music lighting effect is on (oculus-lighting)
 enable oculus-lighting-audio.service
+
+# Shares audio with your own devices on the tailnet, only when the user turns it on (oculus-audio-network)
+enable com.oculusdesktop.audionetwork.service
