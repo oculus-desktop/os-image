@@ -11,7 +11,7 @@
 # Changing the mode needs a restart: the NVIDIA modules are loaded very early, so a clean switch is a fresh boot.
 set -euo pipefail
 
-STATUS=/run/oculus/gpu-mode.json
+STATUS="${OCULUS_GPU_STATUS:-/run/oculus/gpu-mode.json}"
 STATE_DIR=/var/lib/oculus
 SAVED="$STATE_DIR/gpu-mode"
 SOURCE=oculus-gpu-mode
@@ -35,14 +35,40 @@ gpu_vendors() {
     done
 }
 
-# Which GPU drives the built-in display: look at the card that owns the eDP/LVDS connector
+DRM_DIR="${OCULUS_DRM_DIR:-/sys/class/drm}"
+
+# Vendor name (nvidia, intel, amd) of the GPU that owns a DRM connector such as card1-DP-2. The connector's
+# "device" link points at the DRM card, whose own "device" link is the PCI device.
+connector_vendor() {
+    case "$(cat "$1/device/device/vendor" 2>/dev/null || true)" in
+        0x10de) echo nvidia ;; 0x8086) echo intel ;; 0x1002) echo amd ;; *) echo other ;;
+    esac
+}
+
+# Vendor of every GPU that has a monitor or panel plugged in (one line per connected output)
+connected_gpus() {
+    local c
+    for c in "$DRM_DIR"/card*-*; do
+        [ -e "$c/status" ] || continue
+        [ "$(cat "$c/status" 2>/dev/null || true)" = connected ] || continue
+        connector_vendor "$c"
+    done
+}
+
+# Which GPU drives the screen: the card that owns the built-in panel (eDP/LVDS/DSI) of a laptop, else the card
+# with a monitor connected (NVIDIA first when monitors are on both), else unknown
 panel_gpu() {
     local c vendor
-    for c in /sys/class/drm/card*-eDP-* /sys/class/drm/card*-LVDS-*; do
+    for c in "$DRM_DIR"/card*-eDP-* "$DRM_DIR"/card*-LVDS-* "$DRM_DIR"/card*-DSI-*; do
         [ -e "$c" ] || continue
-        vendor="$(cat "$c/device/vendor" 2>/dev/null || true)"
-        case "$vendor" in 0x10de) echo nvidia; return ;; 0x8086) echo intel; return ;; 0x1002) echo amd; return ;; esac
+        vendor="$(connector_vendor "$c")"
+        case "$vendor" in nvidia|intel|amd) echo "$vendor"; return ;; esac
     done
+    local connected
+    connected="$(connected_gpus | sort -u | tr '\n' ' ')"
+    case " $connected" in *" nvidia "*) echo nvidia; return ;; esac
+    case " $connected" in *" intel "*) echo intel; return ;; esac
+    case " $connected" in *" amd "*) echo amd; return ;; esac
     echo unknown
 }
 
@@ -53,6 +79,15 @@ nvidia_blocked() {
     return 1
 }
 
+# True when monitors are connected, all of them to the NVIDIA GPU (and an integrated GPU exists)
+display_only_on_nvidia() {
+    local connected
+    connected="$(connected_gpus | sort -u | tr '\n' ' ')"
+    case " $connected" in *" nvidia "*) ;; *) return 1 ;; esac
+    case " $connected" in *" intel "*|*" amd "*) return 1 ;; esac
+    return 0
+}
+
 saved_mode() {
     local m
     m="$(cat "$SAVED" 2>/dev/null || true)"
@@ -61,6 +96,7 @@ saved_mode() {
 
 write_status() {
     local vendors nvidia=false other=false applied saved panel available=false reason=none integrated=""
+    local connected on_integrated=true on_nvidia=false gpu_choice=true
     vendors="$(gpu_vendors | sort -u | tr '\n' ' ')"
     case " $vendors" in *" nvidia "*) nvidia=true ;; esac
     case " $vendors" in *" intel "*) other=true; integrated=intel ;; esac
@@ -82,13 +118,27 @@ write_status() {
     else
         available=true
     fi
+    # Which GPU the monitors are plugged into. Intel-only and Hybrid draw the screen on the integrated GPU, so they
+    # cannot work when every connected monitor is on the NVIDIA card (a desktop). With nothing connected, assume
+    # they can.
+    connected="$(connected_gpus | sort -u | tr '\n' ' ')"
+    case " $connected" in *" nvidia "*) on_nvidia=true ;; esac
+    case " $connected" in *" intel "*|*" amd "*) on_integrated=true ;; *) [ "$on_nvidia" = true ] && on_integrated=false ;; esac
+    if [ "$other" = true ] && [ "$on_integrated" = false ] && [ "$reason" = none ]; then
+        reason=display-on-nvidia
+    fi
+    # Apps can only choose between the two GPUs when the integrated one draws the screen
+    if [ "$applied" = nvidia ] || [ "$on_integrated" = false ]; then
+        gpu_choice=false
+    fi
+
     # Switching away from Intel-only or to it is always possible when both GPUs exist; the Secure Boot reason only
     # matters for the modes that need the NVIDIA modules.
 
     mkdir -p "$(dirname "$STATUS")"
-    printf '{"mode":"%s","applied":"%s","restart_needed":%s,"available":%s,"reason":"%s","nvidia_gpu":%s,"integrated_gpu":%s,"integrated_vendor":"%s","panel_gpu":"%s"}\n' \
+    printf '{"mode":"%s","applied":"%s","restart_needed":%s,"available":%s,"reason":"%s","nvidia_gpu":%s,"integrated_gpu":%s,"integrated_vendor":"%s","panel_gpu":"%s","display_on_integrated":%s,"display_on_nvidia":%s,"gpu_choice":%s}\n' \
         "$saved" "$applied" "$([ "$saved" != "$applied" ] && echo true || echo false)" "$available" "$reason" \
-        "$nvidia" "$other" "$integrated" "$panel" > "$STATUS.tmp"
+        "$nvidia" "$other" "$integrated" "$panel" "$on_integrated" "$on_nvidia" "$gpu_choice" > "$STATUS.tmp"
     chmod 644 "$STATUS.tmp"
     mv "$STATUS.tmp" "$STATUS"
 }
@@ -104,6 +154,10 @@ set)
     if [ "$mode" != intel ] && nvidia_blocked; then
         echo "NVIDIA graphics are waiting for Secure Boot approval; finish that first" >&2
         exit 3
+    fi
+    if [ "$mode" != nvidia ] && display_only_on_nvidia; then
+        echo "No monitor is connected to the integrated graphics, so $mode graphics would leave the screen blank" >&2
+        exit 4
     fi
     mkdir -p "$STATE_DIR"
     if [ "$mode" = hybrid ]; then
