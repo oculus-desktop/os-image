@@ -57,7 +57,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
-      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-settings-lighting openrgb oculus-monitor oculus-contractor oculus-activity oculus-family \
+      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family \
       oculus-shortcut-overlay oculus-feedback oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; [ $rc -eq 0 ] || exit $rc \
     && rpm -qa --qf '%{NAME}\n' | sort -u > /after.txt \
@@ -229,7 +229,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
-      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-settings-lighting openrgb oculus-monitor oculus-contractor oculus-activity oculus-family \
+      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family \
       oculus-shortcut-overlay oculus-feedback oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
     && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'flatpak*' \
     && rpm -q --qf '%{RELEASE}' gnome-remote-desktop | grep -q '\.oculus' \
@@ -436,5 +436,10 @@ RUN test "$(systemctl is-enabled oculus-lightingd.service)" = enabled \
     && test ! -e /usr/lib/systemd/system/openrgb.service \
     && grep -qx 'User=oculus-rgb' /usr/lib/systemd/system/oculus-openrgb.service \
     && ! grep -q uaccess /usr/lib/udev/rules.d/60-openrgb.rules
+
+# Mouse and keyboard features (oculus-devices): udev starts the service when a supported device appears
+RUN test -e /usr/lib/udev/rules.d/70-oculus-devices.rules \
+    && test -x /usr/libexec/oculus-devicesd \
+    && test -x /usr/bin/setfacl
 
 RUN bootc container lint
