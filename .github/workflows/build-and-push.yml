@@ -64,6 +64,7 @@ jobs:
           tests/test-polkit-admin.sh
           tests/test-keyring-tpm.sh
           tests/test-rebuild-guard.sh
+          tests/test-sign-image.sh
 
       # NVIDIA driver and kernel come from Universal Blue's akmods image (their signed modules, which Easy Anti-Cheat
       # accepts). The kernel is held back while their modules trail Fedora's newest kernel.
@@ -152,45 +153,58 @@ jobs:
           if [ -n "$prev" ]; then python3 -I tools/layer-diff.py ghcr.io/oculus-desktop/os-image "$prev" "$(cat dev-digest)"
           else echo "no previous :dev image to compare with"; fi
 
+      # cosign 2.x: containers (bootc, podman) read only its signature format, not the bundle format 3.x writes.
       - name: Install cosign
         if: steps.ctx.outputs.publish == 'true'
         uses: sigstore/cosign-installer@v3
+        with:
+          cosign-release: v2.6.6
 
       - name: Remember the published image
         if: steps.ctx.outputs.publish == 'true'
         id: prev
         run: echo "digest=$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://$IMAGE:latest" 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
 
-      - name: Tag and push
+      # Installed systems verify our key signature (rootfs/etc/containers/policy.json) and refuse anything else, so a
+      # build is pushed under its date tag first and gets the tags users follow only once it is signed and verified.
+      - name: Push the dated tag
         if: steps.ctx.outputs.publish == 'true'
         id: push
         run: |
+          . ci/lib.sh
           DATE_TAG="$(date -u +%Y%m%d)"
+          podman tag "$IMAGE:ci" "$IMAGE:$DATE_TAG"
+          push_retry --digestfile digest "$IMAGE:$DATE_TAG"
           echo "date_tag=$DATE_TAG" >> "$GITHUB_OUTPUT"
+          echo "digest=$(cat digest)" >> "$GITHUB_OUTPUT"
+
+      - name: Sign image
+        if: steps.ctx.outputs.publish == 'true'
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: ci/sign-image.sh "$IMAGE@$DIGEST" "${{ secrets.GITHUB_TOKEN }}"
+
+      - name: Move the release tags
+        if: steps.ctx.outputs.publish == 'true'
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          . ci/lib.sh
           # Release stream tag: the installer ISO for VERSION_ID installs, and installed systems follow, this tag
           STREAM="$(podman run --rm --entrypoint cat "$IMAGE:ci" /usr/lib/os-release | sed -n 's/^VERSION_ID=//p' | tr -d '"')"
           [ -n "$STREAM" ] || { echo "cannot read VERSION_ID from the image"; exit 1; }
-          echo "stream=$STREAM" >> "$GITHUB_OUTPUT"
-          TAGS="latest $DATE_TAG $STREAM"
+          TAGS="latest $STREAM"
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then TAGS="$TAGS ${GITHUB_REF_NAME}"; fi
-          for t in $TAGS; do podman tag "$IMAGE:ci" "$IMAGE:$t"; done
-          # Registry uploads occasionally stall and fail (a 10 minute stall once failed a whole run): retry them
-          push_retry() { local i; for i in 1 2 3; do podman push "$@" && return 0; echo "push failed (attempt $i)" >&2; sleep 15; done; return 1; }
-          push_retry --digestfile digest "$IMAGE:latest"
-          for t in $TAGS; do push_retry "$IMAGE:$t"; done
-          echo "digest=$(cat digest)" >> "$GITHUB_OUTPUT"
+          # Copy the signed manifest to each tag inside the registry, so the tag cannot resolve to another digest
+          copy_retry() { local i; for i in 1 2 3; do skopeo copy --preserve-digests "$@" && return 0; echo "copy failed (attempt $i)" >&2; sleep 15; done; return 1; }
+          for t in $TAGS; do copy_retry "docker://$IMAGE@$DIGEST" "docker://$IMAGE:$t"; done
 
       - name: Layer changes vs the previous image
         if: steps.ctx.outputs.publish == 'true' && steps.prev.outputs.digest != ''
         continue-on-error: true
         run: python3 -I tools/layer-diff.py ghcr.io/oculus-desktop/os-image "${{ steps.prev.outputs.digest }}" "${{ steps.push.outputs.digest }}"
-
-      - name: Sign image (keyless)
-        if: steps.ctx.outputs.publish == 'true'
-        run: |
-          # cosign does not read podman's auth, so log in with its own credential store
-          echo "${{ secrets.GITHUB_TOKEN }}" | cosign login ghcr.io -u "${{ github.actor }}" --password-stdin
-          cosign sign --yes "$IMAGE@${{ steps.push.outputs.digest }}"
 
       - name: Create dispatch token
         if: steps.ctx.outputs.publish == 'true'
