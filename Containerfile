@@ -361,6 +361,15 @@ RUN kver="$(cd /usr/lib/modules && echo *)" \
 RUN rpm -q iwlwifi-mvm-firmware realtek-firmware mt7xxx-firmware >/dev/null \
     && ls /usr/lib/firmware/iwlwifi-so-a0-gf-a0-*.ucode* /usr/lib/firmware/iwlwifi-so-a0-gf-a0.pnvm* >/dev/null
 
+# Signed updates: the policy refuses an unsigned OS image (ADR 0026). A missing key would refuse every image, so
+# fail the build instead.
+RUN test -s /usr/share/oculus/keys/oculus-os.pub && test -s /usr/share/oculus/keys/oculus-os-backup.pub \
+    && grep -q 'BEGIN PUBLIC KEY' /usr/share/oculus/keys/oculus-os.pub \
+    && grep -q 'BEGIN PUBLIC KEY' /usr/share/oculus/keys/oculus-os-backup.pub \
+    && jq -e '.default[0].type == "reject" and .transports.docker["ghcr.io/oculus-desktop/os-image"][0].type == "sigstoreSigned"' \
+         /etc/containers/policy.json >/dev/null \
+    && grep -q 'use-sigstore-attachments: true' /etc/containers/registries.d/oculus.yaml
+
 # Developer platform: the tools and units the docs promise must exist (see docs/adr/0010-developer-platform.md).
 RUN mise --version >/dev/null \
     && rpm -q git gh git-lfs git-delta difftastic mkcert nss-tools podman-docker podman-compose gcr >/dev/null \

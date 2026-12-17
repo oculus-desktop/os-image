@@ -1,0 +1,4 @@
+# The signatures of the OS image are stored next to it in the registry (cosign's ".sig" tags); read them.
+docker:
+  ghcr.io/oculus-desktop/os-image:
+    use-sigstore-attachments: true
