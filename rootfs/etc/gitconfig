@@ -3,6 +3,10 @@
 [credential]
 	# Secret Service (oo7) instead of plain-text storage
 	helper = oo7
+# Azure Repos: browser sign-in once, token kept by the oo7 helper above (helpers run in order, so oo7 must come first).
+# Different organizations or accounts: `oculus-dev azure <org> [account]`.
+[credential "https://dev.azure.com"]
+	helper = azure
 [core]
 	pager = delta
 [interactive]

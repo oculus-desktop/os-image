@@ -3,6 +3,7 @@
 # IDEs, the datetime indicator) sees them:
 #   PATH                                     gains the Flatpak exports/bin directories (bare-name launches of Flatpak
 #                                            commands, e.g. the datetime indicator running com.oculusdesktop.calendar)
+#                                            and the mise shims (tools installed with mise work from IDEs and scripts)
 #   SSH_AUTH_SOCK                            gcr-ssh-agent, passphrases kept in the oo7 keyring
 #   DOCKER_HOST, TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE   the rootless podman API socket
 #
@@ -12,9 +13,10 @@
 # set-environment values survive `systemctl --user daemon-reload`.
 set -eu
 runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
-# Append the Flatpak command directories to the session PATH once
+# Append the Flatpak command directories and the mise shims to the session PATH once (appended, so real tools win)
 path=${PATH:-/usr/local/bin:/usr/bin}
-for dir in /var/lib/flatpak/exports/bin "${HOME:-/nonexistent}/.local/share/flatpak/exports/bin"; do
+for dir in /var/lib/flatpak/exports/bin "${HOME:-/nonexistent}/.local/share/flatpak/exports/bin" \
+           "${XDG_DATA_HOME:-${HOME:-/nonexistent}/.local/share}/mise/shims"; do
     case ":$path:" in *":$dir:"*) ;; *) path=$path:$dir ;; esac
 done
 

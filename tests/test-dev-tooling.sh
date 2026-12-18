@@ -7,7 +7,7 @@ cf="$here/../Containerfile"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # Packages named in the Containerfile
-for p in git git-lfs gh git-delta difftastic git-credential-oo7 gcr mkcert nss-tools podman-docker podman-compose mise \
+for p in git git-lfs gh git-delta difftastic git-credential-oo7 git-credential-azure gcr mkcert nss-tools podman-docker podman-compose mise \
          ripgrep fd-find bat eza fzf zoxide tmux direnv yq btop just libfido2 pcsc-lite yubikey-manager android-tools awscli2 azure-cli; do
     grep -qE "(^|[[:space:]])$p([[:space:]\\]|$)" "$cf" || fail "$p is not installed by the Containerfile"
 done
@@ -34,6 +34,7 @@ done
 # environment.d cannot expand any ${VARIABLE} (a PATH=${PATH}:... line left a session without a usable PATH)
 ! grep -rqsF '${' "$root/etc/environment.d" || fail "environment.d files must not reference variables (they are not expanded)"
 grep -q 'flatpak/exports/bin' "$root/usr/libexec/oculus-session-env" || fail "oculus-session-env must add the Flatpak exports to PATH"
+grep -q 'mise/shims' "$root/usr/libexec/oculus-session-env" || fail "oculus-session-env must add the mise shims to PATH (apps and IDEs)"
 # environment.d cannot expand ${XDG_RUNTIME_DIR} (the user manager does not have it yet), so these are exported by a service
 for var in SSH_AUTH_SOCK DOCKER_HOST TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE; do
     ! grep -rqs "^$var=.*XDG_RUNTIME_DIR" "$root/etc/environment.d" || fail "$var must not be set in environment.d with \${XDG_RUNTIME_DIR}"
@@ -99,6 +100,29 @@ for _ in 1 2; do HOME=$signers_home GIT_CONFIG_GLOBAL="$signers_home/gitconfig" 
 grep -q '^dev@example.com ssh-ed25519 ' "$signers_home/.ssh/allowed_signers" || fail "oculus-dev signers entry format"
 [ "$(HOME=$signers_home GIT_CONFIG_GLOBAL="$signers_home/gitconfig" git config --global gpg.ssh.allowedSignersFile)" = "$signers_home/.ssh/allowed_signers" ] || fail "oculus-dev signers must set gpg.ssh.allowedSignersFile"
 rm -rf "$signers_home"
+# Azure Repos: the system gitconfig lists the storage helper before azure, which is scoped to dev.azure.com
+sys_helpers=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM="$root/etc/gitconfig" git config --system --get-regexp '^credential\..*helper$' | awk '{print $1 "=" $2}')
+[ "$(printf '%s\n' "$sys_helpers" | head -1)" = "credential.helper=oo7" ] || fail "the first credential helper must be oo7 (got: $sys_helpers)"
+printf '%s\n' "$sys_helpers" | grep -qx 'credential.https://dev.azure.com.helper=azure' || fail "gitconfig must use the azure helper for dev.azure.com"
+! printf '%s\n' "$sys_helpers" | grep -qx 'credential.helper=azure' || fail "the azure helper must be scoped to dev.azure.com, not global"
+# oculus-dev azure: one rewrite per organization, a changed account replaces the old one, the login is stored (stub helpers)
+az_home=$(mktemp -d); mkdir -p "$az_home/bin"
+printf '#!/bin/sh\nexit 0\n' > "$az_home/bin/git-credential-azure"; chmod +x "$az_home/bin/git-credential-azure"
+cat > "$az_home/gitconfig" <<'AZCFG'
+[credential]
+	helper = "!f() { test \"$1\" = get && printf 'password=tok\\n'; test \"$1\" = store && cat >> $HOME/stored; }; f"
+AZCFG
+azdev() { PATH="$az_home/bin:$PATH" HOME="$az_home" GIT_CONFIG_GLOBAL="$az_home/gitconfig" GIT_CONFIG_SYSTEM=/dev/null bash "$root/usr/bin/oculus-dev" "$@"; }
+azdev azure contoso alice@contoso.com >/dev/null || fail "oculus-dev azure <org> <account>"
+azdev azure fabrikam >/dev/null || fail "oculus-dev azure <org>"
+azdev azure contoso bob@example.com >/dev/null || fail "oculus-dev azure must accept a changed account"
+[ "$(azdev azure | tr -s ' ' | sort | tr '\n' '|')" = "contoso bob@example.com|fabrikam fabrikam|" ] || fail "oculus-dev azure list: $(azdev azure)"
+grep -q 'insteadOf = https://dev.azure.com/fabrikam/' "$az_home/gitconfig" || fail "oculus-dev azure must write a rewrite per organization"
+! grep -q 'alice' "$az_home/gitconfig" || fail "oculus-dev azure must replace the old account for an organization"
+grep -q '^username=bob@example.com$' "$az_home/stored" || fail "oculus-dev azure must store the credential under the account"
+! azdev azure 'bad org' >/dev/null 2>&1 || fail "oculus-dev azure must reject odd organization names"
+! azdev azure contoso 'not-an-email' >/dev/null 2>&1 || fail "oculus-dev azure must reject a non-email account"
+rm -rf "$az_home"
 # oculus-dev sdk: one command for the SDK and Platform of this release plus Flatpak Builder (stub flatpak)
 printf 'VERSION_ID=99.0\n' > "$tmp/os-release"
 printf '#!/bin/sh\necho "$*"\n' > "$tmp/flatpak"; chmod +x "$tmp/flatpak"

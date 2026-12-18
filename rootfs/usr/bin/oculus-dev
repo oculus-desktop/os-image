@@ -1,8 +1,9 @@
 #!/bin/bash
 # Oculus Desktop developer helper. See docs/adr/0010-developer-platform.md.
-#   oculus-dev doctor            check the developer platform (podman socket, ssh agent, keyring, local CA, mise, git)
+#   oculus-dev doctor            check the developer platform (podman socket, ssh agent, keyring, local CA, mise, git, Azure Repos)
 #   oculus-dev signers           trust your own SSH key for `git log --show-signature` (also done by setup)
-#   oculus-dev setup             one-time git identity, SSH key, GitHub login and SSH commit signing (interactive)
+#   oculus-dev setup             one-time git identity, SSH key, GitHub login, Azure Repos login and SSH commit signing (interactive)
+#   oculus-dev azure [org [account]]  sign in to an Azure DevOps organization (optionally as a specific account); no arguments lists them
 #   oculus-dev sdk [options]     install or update the app SDK for this release and Flatpak Builder (-y: don't ask)
 #   oculus-dev up <service...>   start local services (postgres redis mailpit minio) as rootless Quadlet containers
 #   oculus-dev down <service>    stop and remove one
@@ -42,6 +43,14 @@ doctor() {
     if [ -e "$state/oculus/mkcert-user-done" ]; then ok "per-user setup done"; else warn "per-user setup pending (runs at next login: systemctl --user start oculus-mkcert-user.service)"; fi
     echo "Toolchains"
     if command -v mise >/dev/null 2>&1; then ok "$(mise --version 2>/dev/null | head -1)"; else bad "mise not found" "this image should ship it"; fi
+    session_path=$(systemctl --user show-environment 2>/dev/null | sed -n 's/^PATH=//p')
+    if [ -n "$session_path" ]; then
+        case ":$session_path:" in
+            *":$state/mise/shims:"*) ok "mise shims are on the session PATH (apps, IDEs and scripts see mise tools)" ;;
+            *) bad "mise shims are not on the session PATH (apps and IDEs will not find mise tools)" "systemctl --user restart oculus-session-env.service, then log out and in" ;;
+        esac
+    fi
+    if [ ! -d "$state/mise/shims" ]; then warn "no mise tools installed yet (mise use --global node@latest, or run a tool such as npm in a terminal)"; fi
     echo "Virtual machines"
     if /usr/bin/oculus-vm doctor >/dev/null 2>&1; then ok "KVM/QEMU ready (oculus-vm doctor)"; else bad "VM support incomplete" "oculus-vm doctor"; fi
     echo "Git"
@@ -52,6 +61,7 @@ doctor() {
         signers_file=$(git config --global gpg.ssh.allowedSignersFile 2>/dev/null)
         if [ -n "$signers_file" ] && [ -e "${signers_file/#\~/$HOME}" ]; then ok "signature verification: trusted signers file present"; else warn "git cannot verify signatures yet (oculus-dev signers)"; fi
     fi
+    azure_doctor
     echo
     if [ "$fails" -eq 0 ]; then echo "All good."; else echo "$fails problem(s) found."; return 1; fi
 }
@@ -99,7 +109,105 @@ setup() {
             gh ssh-key add "$key.pub" --type signing --title "$(hostname) (Oculus signing)" 2>/dev/null || true
         fi
     fi
+    if command -v git-credential-azure >/dev/null 2>&1; then
+        local ans
+        read -r -p "Do you use Azure Repos (dev.azure.com)? [y/N] " ans
+        case "$ans" in [yY]*) azure_prompt ;; esac
+    fi
     echo "Done. Run: oculus-dev doctor"
+}
+
+# --- Azure Repos (dev.azure.com) --------------------------------------------------------------------------------------
+# git-credential-azure only generates tokens; the oo7 helper in /etc/gitconfig stores them. Git keys a stored credential by
+# host + username, so the username in the URL picks the sign-in: the organization name (the default in URLs copied from
+# Azure DevOps) or an account email, which becomes the browser's login hint. `oculus-dev azure` writes a global rewrite for
+# bare URLs so each organization (or account) gets its own credential without useHttpPath (that would sign in per repository).
+azure_host=dev.azure.com
+
+# Print "<org> <login>" for every organization mapped by `oculus-dev azure`
+azure_orgs() {
+    local key val org login
+    git config --global --get-regexp '^url\.https://[^ ]*@dev\.azure\.com/[^ ]*\.insteadof$' 2>/dev/null | while read -r key val; do
+        org=${val#https://$azure_host/}; org=${org%/}
+        login=${key#url.https://}; login=${login%%@$azure_host/*}; login=${login//%40/@}
+        printf '%s %s\n' "$org" "$login"
+    done
+}
+
+azure_org() {
+    local org=${1:-} account=${2:-} login enc base section key val
+    [[ $org =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "usage: oculus-dev azure <organization> [account email]" >&2; return 2; }
+    [ -z "$account" ] || [[ $account =~ ^[^@[:space:]/]+@[^@[:space:]/]+$ ]] || { echo "oculus-dev: '$account' is not an email address" >&2; return 2; }
+    command -v git-credential-azure >/dev/null 2>&1 || { echo "oculus-dev: git-credential-azure is not installed" >&2; return 1; }
+    login=${account:-$org}
+    enc=${login//@/%40}
+    base=https://$azure_host/$org/
+    section=url.https://$enc@$azure_host/$org/
+    # Drop a mapping for this organization that uses another login, then (re)write ours: idempotent
+    git config --global --get-regexp '^url\..*\.insteadof$' 2>/dev/null | while read -r key val; do
+        [ "$val" = "$base" ] && [ "${key%.insteadof}" != "$section" ] && git config --global --remove-section "${key%.insteadof}"
+    done
+    git config --global "$section.insteadOf" "$base"
+    # Sign in now (browser opens once per account); a credential that is already stored is reused without a prompt
+    if printf 'protocol=https\nhost=%s\nusername=%s\n\n' "$azure_host" "$login" | GIT_TERMINAL_PROMPT=0 git credential fill | git credential approve; then
+        echo "Azure DevOps $org: signed in as $login"
+    else
+        echo "Azure DevOps $org: mapped to $login, but sign-in did not finish (it will ask again on first use; check: oculus-dev doctor)" >&2
+        return 1
+    fi
+}
+
+azure() {
+    if [ $# -eq 0 ]; then
+        local any=0 org login
+        while read -r org login; do printf '%s  %s\n' "$org" "$login"; any=1; done < <(azure_orgs)
+        [ "$any" -eq 1 ] || echo "no organizations set up. Add one: oculus-dev azure <organization> [account email]"
+        return 0
+    fi
+    azure_org "$@"
+}
+
+# Ask for organizations until the answer is blank
+azure_prompt() {
+    local org account
+    while :; do
+        read -r -p "Azure DevOps organization (blank to finish): " org
+        [ -n "$org" ] || break
+        read -r -p "Sign in to $org as (email; blank = choose in the browser): " account
+        azure_org "$org" "$account" || true
+    done
+}
+
+azure_doctor() {
+    local plain scoped org login n=0 orgs
+    echo "Azure Repos"
+    if command -v git-credential-azure >/dev/null 2>&1; then ok "git-credential-azure is installed"; else bad "git-credential-azure is not installed" "this image should ship it"; return; fi
+    plain=$(git config --get-all credential.helper 2>/dev/null)
+    scoped=$(git config --get-all credential.https://$azure_host.helper 2>/dev/null)
+    if ! printf '%s\n%s\n' "$plain" "$scoped" | grep -qE '^azure( |$)'; then
+        bad "git has no Azure Repos credential helper" "git config --global --add credential.https://$azure_host.helper azure"
+    elif ! printf '%s\n' "$plain" | grep -qE '^(oo7|libsecret|cache)( |$)'; then
+        bad "no storage helper before azure, so you would sign in on every git command" "git config --global --add credential.helper oo7"
+    elif printf '%s\n' "$plain" | grep -qE '^azure( |$)' && [ "$(printf '%s\n' "$plain" | grep -nE '^azure( |$)' | head -1 | cut -d: -f1)" -lt "$(printf '%s\n' "$plain" | grep -nE '^(oo7|libsecret|cache)( |$)' | head -1 | cut -d: -f1)" ]; then
+        bad "the azure helper is listed before the storage helper" "put azure last in credential.helper (git config --global --edit)"
+    else
+        ok "helpers: stored credentials first, then azure"
+    fi
+    if [ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] && ! printf '%s\n%s\n' "$plain" "$scoped" | grep -qE '^azure .*-device'; then
+        warn "no display here: sign in with a code on another device (git config --global credential.https://$azure_host.helper 'azure -device')"
+    fi
+    if [ "$(git config --global --type=bool --get credential.https://$azure_host.useHttpPath 2>/dev/null)" = true ]; then
+        warn "credential.https://$azure_host.useHttpPath is on: you sign in again for every repository (git config --global --unset credential.https://$azure_host.useHttpPath)"
+    fi
+    orgs=$(azure_orgs)
+    if [ -z "$orgs" ]; then
+        ok "no organizations set up (URLs copied from Azure DevOps carry your organization; to sign in as a specific account: oculus-dev azure <organization> [account])"
+    else
+        while read -r org login; do
+            if [ "$org" = "$login" ]; then ok "organization $org (sign-in picked in the browser)"; else ok "organization $org signs in as $login"; fi
+            n=$((n + 1))
+        done <<<"$orgs"
+    fi
 }
 
 # Everything needed to build apps for this release (https://oculusdesktop.com/developers/apps/)
@@ -174,6 +282,7 @@ CADDY
 case "${1:-}" in
     doctor) doctor ;;
     setup) setup ;;
+    azure) shift; azure "$@" ;;
     signers) signers ;;
     sdk) shift; sdk "$@" ;;
     up) shift; up "$@" ;;
@@ -182,6 +291,6 @@ case "${1:-}" in
     proxy) proxy ;;
     route) shift; route "$@" ;;
     vm) shift; exec oculus-vm "$@" ;;
-    -h|--help|help|"") sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+    -h|--help|help|"") sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) echo "oculus-dev: unknown command: $1" >&2; exit 2 ;;
 esac
