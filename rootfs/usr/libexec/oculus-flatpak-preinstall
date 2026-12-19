@@ -2,7 +2,8 @@
 """Install the default apps in /usr/share/oculus/preinstall.list from the oculus remote.
 
 The image ships no copy of the apps, so this downloads them on first boot, and later whatever a newer image adds to the
-list. A marker per app in /var/lib/oculus/preinstall records that it was handled, so removing an app sticks.
+list. A marker per app in /var/lib/oculus/preinstall records that it was handled, so removing an app sticks. An app
+Oculus has replaced (REPLACED) is uninstalled once, if it was installed from here.
 
 Progress is written to /run/oculus-preinstall/status.json for Oculus Initial Setup to show:
     {"state": "waiting" | "installing" | "failed" | "done", "fraction": 0.0 to 1.0}
@@ -26,6 +27,8 @@ STATUS = os.environ.get("OCULUS_PREINSTALL_STATUS", "/run/oculus-preinstall/stat
 REMOTE = os.environ.get("OCULUS_REMOTE", "oculus")
 # Tests point this at a scratch installation
 INSTALLATION = os.environ.get("OCULUS_PREINSTALL_INSTALLATION")
+# Default apps Oculus has dropped, each with its successor
+REPLACED = {"org.gnome.FileRoller": "com.oculusdesktop.archives"}
 
 
 def log(message):
@@ -57,6 +60,35 @@ def installation():
 def installed_apps(flatpak):
     flatpak.drop_caches(None)
     return {ref.get_name() for ref in flatpak.list_installed_refs_by_kind(Flatpak.RefKind.APP, None)}
+
+
+def remove_replaced(flatpak):
+    """Uninstall, once, a dropped default app that we installed, when its successor is there.
+
+    The marker says we handled it; a copy the user has since taken from elsewhere (another origin) is theirs.
+    False when it could not be removed yet.
+    """
+    flatpak.drop_caches(None)
+    refs = {ref.get_name(): ref for ref in flatpak.list_installed_refs_by_kind(Flatpak.RefKind.APP, None)}
+    done = True
+    for old, new in REPLACED.items():
+        marker = os.path.join(STATE, old)
+        if not os.path.exists(marker):
+            continue
+        ref = refs.get(old)
+        if ref is not None and ref.get_origin() == REMOTE:
+            if new not in refs:
+                continue  # never leave the machine without either
+            try:
+                transaction = Flatpak.Transaction.new_for_installation(flatpak, None)
+                transaction.add_uninstall(ref.format_ref())
+                transaction.run(None)
+            except GLib.Error as error:
+                log("could not remove %s: %s" % (old, error.message))
+                done = False
+                continue
+        os.remove(marker)
+    return done
 
 
 def install(flatpak, apps):
@@ -121,7 +153,7 @@ def main():
     pending = [app for app in wanted if not os.path.exists(os.path.join(STATE, app))]
     if not pending:
         write_status("done", 1.0)
-        return 0
+        return 0 if remove_replaced(installation()) else 1
 
     write_status("waiting")
     flatpak = installation()
@@ -146,7 +178,7 @@ def main():
         write_status("failed")
         return 1
     write_status("done", 1.0)
-    return 0
+    return 0 if remove_replaced(flatpak) else 1
 
 
 if __name__ == "__main__":

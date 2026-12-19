@@ -67,6 +67,31 @@ app com.example.Three
 "$script" || fail "retry should succeed"
 installed com.example.Three || fail "the failed app is retried"
 
+# a replaced default app goes once its successor is there, and only if it came from us
+old=org.gnome.FileRoller new=com.oculusdesktop.archives
+app "$old"
+printf '%s\n' "$old" > "$OCULUS_PREINSTALL_LIST"
+"$script" || fail "installing the old default"
+printf '%s\n' "$new" > "$OCULUS_PREINSTALL_LIST"
+if "$script" 2>/dev/null; then fail "the successor is not published yet"; fi
+installed "$old" || fail "the old app stays while its successor is missing"
+app "$new"
+"$script" || fail "installing the successor"
+installed "$new" || fail "the successor is installed"
+! installed "$old" || fail "the old app is removed"
+[ ! -e "$OCULUS_PREINSTALL_STATE/$old" ] || fail "the removal happens once"
+flatpak install --user --noninteractive -y oculus "$old" >/dev/null
+"$script" || fail "run after the user put it back"
+installed "$old" || fail "an app the user installed again must stay"
+flatpak uninstall --user --noninteractive -y "$old" >/dev/null
+
+# from another remote: the user's own, even with our marker
+flatpak remote-add --user --no-gpg-verify elsewhere "$work/repo"
+flatpak install --user --noninteractive -y elsewhere "$old" >/dev/null
+touch "$OCULUS_PREINSTALL_STATE/$old"
+"$script" || fail "run with a copy from elsewhere"
+installed "$old" || fail "a copy from another remote must stay"
+
 # offline: the remote cannot be read
 printf 'com.example.Four\n' >> "$OCULUS_PREINSTALL_LIST"; mv "$work/repo" "$work/away"
 if "$script" 2>/dev/null; then fail "an unreachable remote must exit non-zero"; fi
