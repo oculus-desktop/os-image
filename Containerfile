@@ -200,12 +200,14 @@ RUN dnf -y install switcheroo-control mokutil && dnf clean all
 # TIER 2 (final image): the Oculus layers on top of tier 1. CI passes the published tier 1 as FEDORA_TIER; building
 # without it builds tier 1 here first.
 # ---------------------------------------------------------------------------
-# The PAM module of the home folder migration, compiled here so that no compiler ends up in the image
-FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION} AS pam-build
-RUN dnf install -y gcc pam-devel
-COPY src/pam_oculus_home_migrate.c /src/
-RUN gcc -O2 -Wall -Wextra -Werror -Wno-unused-parameter -fPIC -shared -Wl,-z,relro,-z,now \
-    -o /pam_oculus_home_migrate.so /src/pam_oculus_home_migrate.c -lpam
+# The home folder migration (ADR 0028): its service and PAM module, compiled here so that no compiler ends up in the
+# image. build.sh also runs the service's tests.
+FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION} AS migrate-build
+RUN dnf install -y gcc vala glib2-devel json-glib-devel sqlite-devel pam-devel
+COPY src/ /src/
+RUN sh /src/home-migrate/build.sh /out \
+    && gcc -O2 -Wall -Wextra -Werror -Wno-unused-parameter -fPIC -shared -Wl,-z,relro,-z,now \
+       -o /out/pam_oculus_home_migrate.so /src/pam_oculus_home_migrate.c -lpam
 
 FROM ${FEDORA_TIER}
 
@@ -303,7 +305,8 @@ RUN ! ls /usr/share/wayland-sessions/ /usr/share/xsessions/ 2>/dev/null | grep -
 # mDNS: without with-mdns4 no `.local` name resolves, so network printers are found but cannot be added.
 # Overlays go in /etc (bootc lint rejects /usr/etc inside container images).
 COPY rootfs/ /
-COPY --from=pam-build /pam_oculus_home_migrate.so /usr/lib64/security/
+COPY --from=migrate-build /out/pam_oculus_home_migrate.so /usr/lib64/security/
+COPY --from=migrate-build /out/oculus-home-migrate /usr/libexec/oculus-home-migrate
 RUN mkdir -p /etc/dconf/profile \
     && printf 'user-db:user\nsystem-db:local\n' > /etc/dconf/profile/user \
     && dconf update \

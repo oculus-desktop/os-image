@@ -44,7 +44,7 @@ Roll back with `sudo bootc rollback`. To verify signatures, use `cosign verify` 
 
 systemd-homed shrinks a LUKS home at shutdown and grows it at login. The drop-in `systemd-homed-activate.service.d/10-oculus.conf` gives that shrink up to 15 minutes instead of the default stop timeout, and `rootfs/usr/libexec/oculus-home-grow` (run before `user@.service`) grows a filesystem that an interrupted shrink left small. Test: `tests/test-home-grow.sh`.
 
-On an encrypted disk, homes are Btrfs subvolumes instead (ADR 0028). `oculus-home-migrate` moves an existing LUKS home at its owner's next sign-in (`pam_oculus_home_migrate` passes progress to the login screen), and `oculus-encrypt-offer` answers the login screen's offers to encrypt the disk and to exchange a letter recovery key for words. Tests: `tests/test-home-migrate-gate.py`, `tests/test-home-default-storage.sh`, `tests/test-recovery-words.sh`, and `tests/vm/home-move.py` (as root, in a VM).
+On an encrypted disk, homes are Btrfs subvolumes instead (ADR 0028). `oculus-home-migrate` moves an existing LUKS home at its owner's next sign-in (`pam_oculus_home_migrate` passes progress to the login screen), and `oculus-encrypt-offer` answers the login screen's offers to encrypt the disk and to exchange a letter recovery key for words. Tests: `tests/test-home-default-storage.sh`, `tests/test-recovery-words.sh`, and `tests/vm/home-move.sh` (as root, in a VM). The migration service is in `src/home-migrate/`; building the image runs its tests.
 
 > TODO(verify): metered-network gating of the fetch timer and the Settings URI used by the notifier's default action need checking on a running system.
 
