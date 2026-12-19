@@ -67,6 +67,7 @@ jobs:
           tests/test-sign-image.sh
           tests/test-xbox-firmware.sh
           tests/test-mok-status.sh
+          tests/test-home-grow.sh
 
       # NVIDIA driver and kernel come from Universal Blue's akmods image (their signed modules, which Easy Anti-Cheat
       # accepts). The kernel is held back while their modules trail Fedora's newest kernel.

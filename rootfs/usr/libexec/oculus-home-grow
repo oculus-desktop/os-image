@@ -1,0 +1,19 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Oculus Desktop Project
+# Usage: oculus-home-grow UID
+# Grows the btrfs filesystem of a systemd-homed LUKS home to fill its device. A shrink that was interrupted (power
+# loss, a killed shutdown) leaves it small, and homed then skips growing it because the image is already full size.
+# Growing a filesystem that already fills its device changes nothing. Never fails the login.
+set -u
+
+entry="$(getent passwd "${1:?uid}")" || exit 0
+IFS=: read -r user _ _ _ _ home _ <<<"$entry"
+home="$(realpath -e "$home" 2>/dev/null)" || exit 0
+
+read -r source fstype < <(findmnt -nro SOURCE,FSTYPE --mountpoint "$home") || exit 0
+# The source of a subvolume mount reads /dev/mapper/home-NAME[/NAME].
+if [ "${source%%\[*}" = "/dev/mapper/home-$user" ] && [ "$fstype" = btrfs ]; then
+    btrfs filesystem resize max "$home" || echo "oculus-home-grow: could not grow $home" >&2
+fi
+exit 0

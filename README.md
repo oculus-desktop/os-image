@@ -42,6 +42,8 @@ Roll back with `sudo bootc rollback`. To verify signatures, use `cosign verify` 
 ## OS updates
 `bootc-fetch-apply-updates.timer` is enabled and, through the drop-in `rootfs/etc/systemd/system/bootc-fetch-apply-updates.service.d/stage-only.conf`, runs `bootc upgrade --quiet`: new images are **staged** and never applied or rebooted automatically. The user service `oculus-update-notifier` (`rootfs/usr/libexec/oculus-update-notifier`, hourly) sends one "Oculus Desktop Update Ready" notification per staged digest with a "Restart Now" action. `50-oculus-bootc.rules` lets active local `wheel` users run `pkexec bootc status|upgrade|rollback` and reboot without repeated prompts; System Settings → System drives these. `oculus-familyd` writes the same grant (minus rollback) for supervised accounts into `47-oculus-family.rules`, so a child installs updates without asking a parent. Test the notifier with `tests/test-update-notifier.sh`.
 
+systemd-homed shrinks a LUKS home at shutdown and grows it at login. The drop-in `systemd-homed-activate.service.d/10-oculus.conf` gives that shrink up to 15 minutes instead of the default stop timeout, and `rootfs/usr/libexec/oculus-home-grow` (run before `user@.service`) grows a filesystem that an interrupted shrink left small. Test: `tests/test-home-grow.sh`.
+
 > TODO(verify): metered-network gating of the fetch timer and the Settings URI used by the notifier's default action need checking on a running system.
 
 ## CI

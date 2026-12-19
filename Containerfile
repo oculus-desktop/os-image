@@ -304,7 +304,9 @@ RUN mkdir -p /etc/dconf/profile \
     && ln -sf firewalld-workstation.conf /etc/firewalld/firewalld.conf \
     && systemctl preset-all --preset-mode=enable-only \
     && systemctl --global preset-all --preset-mode=enable-only \
-    && systemctl mask flatpak-add-fedora-repos.service
+    && systemctl mask flatpak-add-fedora-repos.service \
+    && test -x /usr/libexec/oculus-home-grow && command -v pgrep btrfs \
+    && systemctl cat systemd-homed-activate.service | grep -qx 'TimeoutStopSec=15min'
 
 # Fedora's install counter (rpm-ostree-countme): repo files with the Fedora release in the metalink URLs, seen only by
 # that unit (rpm-ostree-countme.service.d/10-oculus.conf). Fails the build if Fedora's repo files change shape.
