@@ -21,6 +21,7 @@ import re
 import subprocess
 import sys
 import time
+import traceback
 
 sys.path.insert(0, "/usr/lib/oculus")
 import home_move  # noqa: E402
@@ -314,7 +315,8 @@ def serve(stream_in, stream_out):
         print("%s: no space: %s" % (user, error), file=sys.stderr)
         say("stopped Not enough free disk space to continue.")
     except Exception as error:
-        print("%s: %s" % (user, error), file=sys.stderr)
+        print("%s: %s: %s" % (user, getattr(error, "moving", "migration"), error), file=sys.stderr)
+        traceback.print_exc()
         # The details are in the journal (above); the login screen says what matters to the person
         say("stopped Something went wrong. The details are in the system log." if paths.phase() else "skip")
 

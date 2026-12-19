@@ -19,6 +19,8 @@ def build():
     sh("chattr -R -i -a %s 2>/dev/null; rm -rf %s; mkdir -p %s/mnt" % (WORK, WORK, WORK))
     sh("truncate -s 3G {0}/img && mkfs.btrfs -q {0}/img && mount -o loop,compress=zstd:1 {0}/img {0}/mnt".format(WORK))
     sh("btrfs subvolume create %s && btrfs subvolume create %s" % (SRC, DST))
+    # As the migrator makes it: everything created in it inherits the compression property, which nocow refuses
+    sh("btrfs property set %s compression zstd" % DST)
     os.chdir(SRC)
     sh("mkdir -p docs/deep/er empty 'sp ace'; head -c 200M /dev/urandom > big; yes compressible | head -c 100M > text")
     sh("cp --reflink=always big big.clone; cp --reflink=always big part; dd if=/dev/urandom of=part bs=1M count=5 seek=50 conv=notrunc status=none")
@@ -30,6 +32,11 @@ def build():
     sh("btrfs subvolume create sub && head -c 40M /dev/urandom > sub/data && cp --reflink=always sub/data fromsub")
     sh("btrfs subvolume snapshot -r sub snap; chcon -t container_file_t docs/a; touch -d 2001-02-03 docs/deep docs big")
     sh("echo identity > .identity; mkdir .identity-blob; echo face > .identity-blob/avatar")
+    # nocow folders: a file born in one, a file older than the flag (still copy-on-write), a subfolder, a subvolume
+    sh("mkdir mixed && head -c 3M /dev/urandom > mixed/older && chattr +C mixed && head -c 3M /dev/urandom > mixed/newer && mkdir mixed/inner")
+    sh("btrfs property set mixed/older compression zstd")
+    sh("btrfs subvolume create nocowsub && chattr +C nocowsub && head -c 3M /dev/urandom > nocowsub/disk")
+    sh("touch nocowfixed && chattr +C nocowfixed && echo keep > nocowfixed && chattr +i nocowfixed")
     os.chdir("/")
 
 
@@ -49,6 +56,8 @@ def manifest(root):
                         digest.update(block)
                 entry += [info.st_size, digest.hexdigest(), home_move.get_flags(path)]
                 entry.append(inodes.setdefault((info.st_dev, info.st_ino), relative))
+            elif stat.S_ISDIR(info.st_mode):
+                entry.append(home_move.get_flags(path))
             elif stat.S_ISLNK(info.st_mode):
                 entry.append(os.readlink(path))
             result[relative] = entry
@@ -78,7 +87,23 @@ while True:
     assert kills < 200
 
 after = manifest(DST)
-wrong = [k for k in set(before) | set(after) if before.get(k) != after.get(k)]
+
+
+def inherited_aside(key):
+    """The copy's entry without the compression it got from the home's own setting"""
+    entry, old = after.get(key), before.get(key)
+    if not entry or not old:
+        return entry
+    entry = list(entry)
+    if not any(n == "btrfs.compression" for n, _ in old[4]):
+        entry[4] = [x for x in entry[4] if x[0] != "btrfs.compression"]
+    for index in (7, 5):
+        if (index == 7 and stat.S_ISREG(entry[0])) or (index == 5 and stat.S_ISDIR(entry[0])):
+            entry[index] = entry[index] & ~0x4 | old[index] & 0x4
+    return entry
+
+
+wrong = [k for k in set(before) | set(after) if before.get(k) != inherited_aside(k)]
 for key in wrong[:8]:
     print("DIFF", key, before.get(key), after.get(key))
 print("interruptions", kills, "entries", len(before), "differences", len(wrong), "left in source", sorted(os.listdir(SRC)))

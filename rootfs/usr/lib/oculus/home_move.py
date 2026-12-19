@@ -36,6 +36,8 @@ FS_IOC_SETFLAGS = 0x40086602
 # The inode flags a user can set: secrm, unrm, compr, sync, immutable, append, nodump, noatime, nocomp, nocow
 FLAGS_KEPT = 0x1 | 0x2 | 0x4 | 0x8 | 0x10 | 0x20 | 0x40 | 0x80 | 0x400 | 0x800000
 FLAGS_LAST = 0x10 | 0x20  # once set, nothing else can be changed
+NOCOW = 0x800000
+COMPRESS = 0x4
 EXTENT_INLINE, EXTENT_PREALLOC = 0, 2
 
 
@@ -97,10 +99,18 @@ def get_flags(path):
 
 
 def set_flags(path, flags):
+    # Btrfs refuses nocow (EINVAL) while a compression property is set, and everything created in a compressed
+    # home inherits one
+    if flags & NOCOW and "btrfs.compression" in os.listxattr(path, follow_symlinks=False):
+        os.removexattr(path, "btrfs.compression", follow_symlinks=False)
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         value = array.array("l", [0])
         fcntl.ioctl(descriptor, FS_IOC_GETFLAGS, value)
+        if value[0] & NOCOW and flags & COMPRESS:
+            # Inherited nocow has to be gone before compression can be asked for
+            value[0] &= ~NOCOW
+            fcntl.ioctl(descriptor, FS_IOC_SETFLAGS, value)
         value[0] = (value[0] & ~FLAGS_KEPT) | flags
         fcntl.ioctl(descriptor, FS_IOC_SETFLAGS, value)
     finally:
@@ -220,6 +230,13 @@ class Mover:
         self.db.execute("INSERT INTO meta VALUES (?, ?)", (relative, json.dumps(value)))
         return value
 
+    def prepare(self, path, flags):
+        """Gives a new, still empty file or directory the source's flags: nocow only takes effect then"""
+        flags &= ~FLAGS_LAST
+        # Also when the source has none, if nocow came from the parent: such a file cannot take a compression property
+        if flags or get_flags(path) & NOCOW:
+            set_flags(path, flags)
+
     def apply_metadata(self, relative, value):
         target = self.path(self.target, relative)
         os.chown(target, value["uid"], value["gid"], follow_symlinks=False)
@@ -285,10 +302,7 @@ class Mover:
                 self.remove_target(target_path)
             descriptor = os.open(target_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             os.close(descriptor)
-            # nocow and compression settings only take effect on an empty file
-            if value["flags"] & ~FLAGS_LAST:
-                set_flags(target_path, value["flags"] & ~FLAGS_LAST)
-
+            self.prepare(target_path, value["flags"])
         else:
             self.unlock(target_path)
         # Its flags are remembered; lifted here so that it can be punched and deleted
@@ -405,8 +419,7 @@ class Mover:
                 subprocess.run(["btrfs", "subvolume", "create", target], check=True, capture_output=True)
             else:
                 os.mkdir(target, 0o700)
-            if value["flags"] & ~FLAGS_LAST:
-                set_flags(target, value["flags"] & ~FLAGS_LAST)
+            self.prepare(target, value["flags"])
         if value.get("readonly"):
             subprocess.run(["btrfs", "property", "set", "-f", "-ts", source, "ro", "false"], check=True)
         if value["flags"] & FLAGS_LAST:
@@ -420,7 +433,13 @@ class Mover:
             child = os.path.join(relative, name) if relative else name
             path = self.path(self.source, child)
             if os.path.lexists(path):
-                self.move_entry(child, os.lstat(path), info)
+                try:
+                    self.move_entry(child, os.lstat(path), info)
+                except OSError as error:
+                    # Say which file it was; an inner directory has already said so
+                    if not getattr(error, "moving", None):
+                        error.moving = os.fsdecode(child)
+                    raise
                 if len(self.pending) >= 2000:
                     self.flush()
 
