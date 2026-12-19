@@ -330,6 +330,7 @@ namespace Move {
 
         int64 done = 0;
         int64 total = 0;
+        int64 shown = 0;
         int64 pending_bytes = 0;
         int64 untrimmed = 0;
         int64 room = BATCH_MIN;
@@ -437,6 +438,19 @@ namespace Move {
         }
 
         // -- batches -------------------------------------------------------------------------------------------------
+
+        // Progress is the space the source has given back since the move began. The total is what it took up on disk then,
+        // compressed and with shared data counted once, so the bytes read from files (`done`) cannot be held against it
+        void report () throws MoveError {
+            if (progress == null)
+                return;
+            int64 available, used;
+            // What was just deleted counts as free only once it is committed
+            check (Sys.sync_fs (source), source);
+            check (Sys.free_space (source, out available, out used), source);
+            shown = int64.max (shown, (total - used).clamp (0, total));
+            progress (shown, total);
+        }
 
         void measure () throws MoveError {
             int64 available, used;
@@ -584,8 +598,7 @@ namespace Move {
             var files = pending.length;
             release ();
             stats.note ("delete");
-            if (progress != null)
-                progress (done, total);
+            report ();
             measure ();
             adapt (files);
         }
@@ -983,8 +996,7 @@ namespace Move {
                 record ("", value);
             }
             sql ("COMMIT; BEGIN;");
-            if (progress != null)
-                progress (done, total);
+            report ();
             measure ();
             last_done = done;
             last_time = get_monotonic_time ();

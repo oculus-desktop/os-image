@@ -66,7 +66,10 @@ int main (string[] args) {
                 mover.batch_max = int64.parse (args[5]) * 1024 * 1024;
                 mover.die_after = int.parse (args[6]);
             }
-            mover.run ();
+            mover.run ((done, total) => {
+                if (Environment.get_variable ("OCULUS_MOVE_PROGRESS") != null)
+                    print ("progress %s %s\n", done.to_string (), total.to_string ());
+            });
             return 0;
         }
         if (args.length != 2 || (args[1] != "--connection" && args[1] != "--recover")) {
