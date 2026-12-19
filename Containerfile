@@ -232,17 +232,21 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family \
       oculus-shortcut-overlay oculus-feedback oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
-    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'flatpak*' \
+    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'flatpak*' 'glib2*' desktop-file-utils \
     && rpm -q --qf '%{RELEASE}' gnome-remote-desktop | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' malcontent-libs | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' flatpak | grep -q '\.oculus' \
+    && rpm -q --qf '%{RELEASE}' glib2 | grep -q '\.oculus' \
+    && rpm -q --qf '%{RELEASE}' desktop-file-utils | grep -q '\.oculus' \
     && /ci/check-rebuilds.sh oculus-pantheon \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
 # The upgrade takes Oculus rebuilds of Fedora packages (packages/specs/oculus-gnome-online-accounts and oculus-gvfs: Google
 # Drive in Files and the file chooser) from the same repo. They are already installed from Fedora in tier 1, so `install`
 # alone would do nothing; their higher release (4.oculus1) wins the upgrade. gnome-settings-daemon (1.oculus1) is the
 # same: it lets the lid close action apply with an external monitor (packages/specs/oculus-gnome-settings-daemon).
-# gnome-remote-desktop must never ship as Fedora's build: only ours makes Gala lock the screen for an RDP client, so the
+# glib2 is Fedora Rawhide's, rebuilt (packages/specs/oculus-glib2): the XDG Intents support that picks the default
+# terminal is newer than this Fedora. desktop-file-utils is Rawhide's too: only 0.29 writes the intent.cache that lets
+# Settings list every terminal, not just the default one. gnome-remote-desktop must never ship as Fedora's build: only ours makes Gala lock the screen for an RDP client, so the
 # build fails if the repo does not have it yet. The same goes for malcontent (only ours blocks a listed site's
 # subdomains) and flatpak (only ours puts the website filter into every sandbox).
 # ci/check-rebuilds.sh fails the build once Fedora has a newer version than any of our rebuilds, until packages catches up.
