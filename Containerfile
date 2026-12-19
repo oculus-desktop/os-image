@@ -73,6 +73,10 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
 FROM base AS fedora-tier
 LABEL org.opencontainers.image.source="https://github.com/oculus-desktop/os-image"
 
+# The base image lags Fedora's updates, and `dnf install` only upgrades what it needs: upgrade the rest, or
+# ci/ensure-tier.sh finds the same pending update after every rebuild. The kernel stays pinned (nvidia/pin-kernel.sh).
+RUN dnf -y upgrade --exclude='kernel*' && dnf clean all
+
 # ---------------------------------------------------------------------------
 # 1. Codecs: Fedora's free set + Cisco OpenH264 + GStreamer (for Epiphany playback)
 # ---------------------------------------------------------------------------

@@ -36,8 +36,8 @@ elif podman pull -q "$repo:$channel" >/dev/null 2>&1; then
     pub="$(label "$repo:$channel" org.oculus.tier1.intent)"
     if [ "$pub" != "$intent" ]; then reason="inputs changed ($pub -> $intent)"
     else
-        # Same inputs: has Fedora (or a third-party repo enabled in the image) published newer packages?
-        out="$(podman run --rm -e LC_ALL=C "$repo:$channel" dnf -y --refresh upgrade --assumeno 2>&1 || true)"
+        # Same inputs: has Fedora (or a third-party repo enabled in the image) published newer packages? (The kernel is pinned.)
+        out="$(podman run --rm -e LC_ALL=C "$repo:$channel" dnf -y --refresh upgrade --assumeno --exclude='kernel*' 2>&1 || true)"
         if grep -q 'Nothing to do' <<<"$out"; then rebuild=0
         elif grep -q 'Transaction Summary' <<<"$out"; then reason="Fedora has package updates"
         else echo "$out" | tail -20 >&2; echo "cannot tell whether tier 1 is current: refusing to guess" >&2; exit 1; fi
