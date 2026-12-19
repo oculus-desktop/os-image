@@ -1,0 +1,345 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Oculus Desktop Project
+"""Move a systemd-homed LUKS home into a btrfs subvolume home, in place (ADR 0028).
+
+  oculus-home-migrate --connection   serve one login on the socket given as stdin (oculus-home-migrate@.service)
+  oculus-home-migrate --recover      at boot: finish a switch-over an interruption left half done
+
+The login hook (pam_oculus_home_migrate) sends the user name and password on one line each. Replies are lines:
+"progress DONE TOTAL", "state NAME", and last "ok", "skip" (sign in as before) or "fail REASON". The work goes on
+if the other end disappears.
+
+Phases, recorded in STATE/USER.json: "moving" (files are split between the image and the new subvolume; needs the
+password to go on), "switch" (all files moved; the account is being pointed at them), "verify" (switched; the empty
+image is deleted after the first successful activation). A home in "moving" or "switch" must not be signed into.
+"""
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, "/usr/lib/oculus")
+import home_move  # noqa: E402
+
+STATE = "/var/lib/oculus/home-migrate"
+RUN = "/run/oculus-home-migrate"
+HOMES = "/var/home"
+RECORDS = "/var/lib/systemd/home"
+ENCRYPT_PENDING = "/var/lib/oculus-disks/encrypting"
+USERNAME = re.compile(r"^[a-z][-a-z0-9_]{0,30}$")
+GIB = 1 << 30
+FREE_TO_START = 2 * GIB
+
+
+class Skip(Exception):
+    """Not to be migrated now; sign in as before."""
+
+
+class Blocked(Skip):
+    """Could be migrated once something the person can do something about has changed: "battery" or "space BYTES"."""
+
+
+def run(*argv, password=None, check=True):
+    if argv[0] == "homectl":
+        # Never fall back to asking someone else for a password: that would hang here unseen
+        argv = (argv[0], "--no-ask-password") + argv[1:]
+    env = dict(os.environ)
+    if password is not None:
+        env["PASSWORD"] = password
+    result = subprocess.run(argv, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+    if check and result.returncode != 0:
+        raise RuntimeError("%s: %s" % (" ".join(argv[:3]), result.stderr.strip()[-300:]))
+    return result
+
+
+def password_opens(user, password):
+    """Asks homed over D-Bus, which answers yes or no. homectl asks for another password instead, and waits."""
+    from gi.repository import Gio, GLib
+    try:
+        Gio.bus_get_sync(Gio.BusType.SYSTEM).call_sync(
+            "org.freedesktop.home1", "/org/freedesktop/home1", "org.freedesktop.home1.Manager", "AuthenticateHome",
+            GLib.Variant("(ss)", (user, json.dumps({"password": [password]}))), None, Gio.DBusCallFlags.NONE,
+            300000, None)
+    except GLib.Error as error:
+        print("%s: not authenticated: %s" % (user, error.message), file=sys.stderr)
+        return False
+    return True
+
+
+class Paths:
+    def __init__(self, user):
+        self.user = user
+        self.state = os.path.join(STATE, user + ".json")
+        self.journal = os.path.join(STATE, user + ".db")
+        self.image = os.path.join(HOMES, user + ".home")
+        self.old_image = os.path.join(HOMES, "." + user + ".home.migrated")
+        self.staging = os.path.join(HOMES, "." + user + ".migrating")
+        self.home = os.path.join(HOMES, user + ".homedir")
+        self.record = os.path.join(RECORDS, user + ".identity")
+        self.raw = os.path.join(RUN, user)
+
+    def phase(self):
+        try:
+            with open(self.state) as handle:
+                return json.load(handle)["phase"]
+        except FileNotFoundError:
+            return None
+
+    def set_phase(self, phase):
+        if phase is None:
+            for path in (self.state, self.journal):
+                if os.path.exists(path):
+                    os.unlink(path)
+        else:
+            with open(self.state + ".new", "w") as handle:
+                json.dump({"phase": phase}, handle)
+                handle.flush()
+                os.fchmod(handle.fileno(), 0o644)
+                os.fsync(handle.fileno())
+            os.replace(self.state + ".new", self.state)
+        directory = os.open(STATE, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+
+
+def record_storage(paths):
+    """(storage, file system type) from the account's record"""
+    result = run("homectl", "inspect", paths.user, "--json=short", check=False)
+    if result.returncode != 0:
+        return None, None
+    record = json.loads(result.stdout)
+    # What homed goes by on this computer comes first: an adopted account keeps the old value elsewhere for a while
+    bound = next(iter(record.get("binding", {}).values()), {})
+    machine = next(iter(record.get("perMachine", [])), {})
+    status = next(iter(record.get("status", {}).values()), {})
+    return (bound.get("storage", machine.get("storage", record.get("storage"))),
+            status.get("fileSystemType", machine.get("fileSystemType", record.get("fileSystemType"))))
+
+
+def on_mains_power(supplies="/sys/class/power_supply"):
+    found = []
+    for name in os.listdir(supplies) if os.path.isdir(supplies) else []:
+        try:
+            with open(os.path.join(supplies, name, "type")) as kind:
+                if kind.read().strip() != "Mains":
+                    continue
+            with open(os.path.join(supplies, name, "online")) as online:
+                found.append(online.read().strip() == "1")
+        except OSError:
+            continue
+    return not found or any(found)
+
+
+def system_disk_encrypted():
+    source = run("findmnt", "--noheadings", "--nofsroot", "--output", "SOURCE", "--target", HOMES).stdout.strip()
+    kinds = run("lsblk", "--inverse", "--noheadings", "--raw", "--output", "TYPE", source).stdout.split()
+    pending = os.path.isdir(ENCRYPT_PENDING) and os.listdir(ENCRYPT_PENDING)
+    return "crypt" in kinds and not pending
+
+
+def gate(paths):
+    """Raises Skip unless a migration should start. A started one is always continued."""
+    if not os.path.exists(paths.record):
+        raise Skip("not a homed account")
+    storage, fstype = record_storage(paths)
+    if storage != "luks" or fstype not in (None, "btrfs"):
+        raise Skip("not a LUKS btrfs home")
+    if run("findmnt", "-no", "FSTYPE", "--target", HOMES).stdout.strip() != "btrfs":
+        raise Skip("/var/home is not btrfs")
+    if not system_disk_encrypted():
+        raise Skip("the system disk is not encrypted")
+    if not on_mains_power():
+        raise Blocked("battery")
+
+
+def unmount_raw(paths):
+    if os.path.ismount(paths.raw):
+        run("umount", paths.raw)
+
+
+def deactivate(paths):
+    for _ in range(30):
+        if run("homectl", "deactivate", paths.user, check=False).returncode == 0:
+            return
+        if not os.path.exists("/dev/mapper/home-" + paths.user):
+            return
+        time.sleep(1)
+    raise RuntimeError("the home is still in use")
+
+
+def move(paths, password, say):
+    started = paths.phase() == "moving"
+    if not started:
+        gate(paths)
+    # Before any homectl call: given a wrong password, homectl waits for another one
+    if not password_opens(paths.user, password):
+        raise Skip("wrong password")  # The login says so
+    # Without discard, what is deleted inside the image is never returned to the disk, and on a nearly full disk homed
+    # refuses to open the home at all
+    run("homectl", "update", paths.user, "--auto-resize-mode=off", "--luks-discard=true",
+        password=password, check=False)
+    # The password is checked by opening the home with it. One left open (an interrupted run, or a session) would
+    # take any password, so close it first; a home that is in use cannot be closed, and is not touched.
+    if os.path.exists("/dev/mapper/home-" + paths.user):
+        unmount_raw(paths)
+        try:
+            deactivate(paths)
+        except RuntimeError as error:
+            raise Skip(str(error))
+    if run("homectl", "activate", paths.user, password=password, check=False).returncode != 0:
+        raise Skip("the home did not open")  # A wrong password: let the login say so
+    os.makedirs(paths.raw, mode=0o700, exist_ok=True)
+    try:
+        if not os.path.ismount(paths.raw):
+            # A second mount of the volume, without homed's ID mapping: owners are copied as they are on disk
+            run("mount", "-o", "compress=zstd:1", "/dev/mapper/home-" + paths.user, paths.raw)
+        home_move.trim(paths.raw)
+        free = os.statvfs(HOMES)
+        missing = FREE_TO_START - free.f_bavail * free.f_frsize
+        if not started and missing > 0:
+            raise Blocked("space %d" % missing)
+        if not os.path.exists(paths.staging):
+            run("btrfs", "subvolume", "create", paths.staging)
+            os.chmod(paths.staging, 0o700)
+            run("btrfs", "property", "set", paths.staging, "compression", "zstd")
+        paths.set_phase("moving")
+        source = os.path.join(paths.raw, paths.user)
+        last = [0.0]
+
+        def progress(done, total):
+            if time.monotonic() - last[0] >= 1:
+                last[0] = time.monotonic()
+                say("progress %d %d" % (min(done, total), total))
+
+        # homed cannot open a home without its identity, and an interrupted run has to open this one again
+        home_move.Mover(source, paths.staging, paths.journal, progress, keep=(".identity", ".identity-blob")).run()
+        paths.set_phase("switch")
+    finally:
+        unmount_raw(paths)
+        # Also after a failure: nothing may be left open for another login to walk into
+        try:
+            deactivate(paths)
+        except RuntimeError as error:
+            print("%s: %s" % (paths.user, error), file=sys.stderr)
+
+
+def switch(paths):
+    """Points the account at the moved files. Every step can be repeated."""
+    deactivate(paths)
+    if os.path.exists(paths.image):
+        os.rename(paths.image, paths.old_image)
+    if os.path.exists(paths.staging):
+        os.rename(paths.staging, paths.home)
+        # Only the top folder: everything inside kept its own label
+        run("restorecon", "-F", paths.home, check=False)
+    if os.path.exists(paths.record) and record_storage(paths)[0] == "luks":
+        run("homectl", "unregister", paths.user)
+    if not os.path.exists(paths.record):
+        run("homectl", "adopt", paths.home)
+    paths.set_phase("verify")
+
+
+def verify(paths, password):
+    """The first activation completes the adopted record; only then is the empty image deleted."""
+    deactivate(paths)
+    if not password_opens(paths.user, password):
+        raise Skip("wrong password")
+    run("homectl", "activate", paths.user, password=password)
+    deactivate(paths)
+    # The adopted record still says "luks" in its signed part; rewrite it, without the image's size limit
+    run("homectl", "update", paths.user, "--storage=subvolume", "--disk-size=", password=password, check=False)
+    if os.path.exists(paths.old_image):
+        os.unlink(paths.old_image)
+    paths.set_phase(None)
+
+
+def migrate(user, password, say):
+    paths = Paths(user)
+    phase = paths.phase()
+    if phase in (None, "moving"):
+        say("state %s" % ("resuming" if phase else "preparing"))
+        move(paths, password, say)
+    if paths.phase() == "switch":
+        say("state finishing")
+        switch(paths)
+    if paths.phase() == "verify":
+        say("state finishing")
+        verify(paths, password)
+
+
+def serve(stream_in, stream_out):
+    def say(line):
+        try:
+            stream_out.write(line + "\n")
+            stream_out.flush()
+        except OSError:
+            pass  # The login screen went away; carry on
+
+    user = stream_in.readline().rstrip("\n")
+    password = stream_in.readline().rstrip("\n")
+    if not USERNAME.match(user):
+        return say("skip")
+    paths = Paths(user)
+    lock = open(os.path.join(RUN, "lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return say("fail Another home folder is being migrated" if paths.phase() else "skip")
+    try:
+        while True:
+            try:
+                if paths.phase() is None:
+                    gate(paths)
+                migrate(user, password, say)
+                say("ok")
+                return None
+            except Blocked as reason:
+                # Only a person with the right password is told anything, or gets to choose
+                if not password_opens(user, password):
+                    return say("skip")
+                say("ask %s" % reason)
+                if stream_in.readline().strip() != "retry":
+                    return say("skip")
+    except Skip as reason:
+        print("%s: %s" % (user, reason), file=sys.stderr)
+        say("fail The password is incorrect or the home could not be opened"
+            if paths.phase() in ("moving", "switch") else "skip")
+    except home_move.NoSpace as error:
+        print("%s: no space: %s" % (user, error), file=sys.stderr)
+        say("stopped Not enough free disk space to continue.")
+    except Exception as error:
+        print("%s: %s" % (user, error), file=sys.stderr)
+        # The details are in the journal (above); the login screen says what matters to the person
+        say("stopped Something went wrong. The details are in the system log." if paths.phase() else "skip")
+
+
+def recover():
+    for name in os.listdir(STATE) if os.path.isdir(STATE) else []:
+        if name.endswith(".json") and USERNAME.match(name[:-5]):
+            paths = Paths(name[:-5])
+            if paths.phase() == "switch":
+                switch(paths)
+
+
+def main():
+    os.umask(0o077)
+    os.makedirs(STATE, mode=0o755, exist_ok=True)
+    os.chmod(STATE, 0o755)
+    subprocess.run(["restorecon", "-RF", STATE], capture_output=True)
+    os.makedirs(RUN, mode=0o700, exist_ok=True)
+    if sys.argv[1:] == ["--recover"]:
+        recover()
+    elif sys.argv[1:] == ["--connection"]:
+        serve(os.fdopen(0, "r", closefd=False), os.fdopen(1, "w", closefd=False))
+    else:
+        sys.exit("usage: oculus-home-migrate --connection|--recover")
+
+
+if __name__ == "__main__":
+    main()

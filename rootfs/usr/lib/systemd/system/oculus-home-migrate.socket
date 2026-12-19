@@ -1,0 +1,10 @@
+[Unit]
+Description=Home folder migration requests from the login screen
+
+[Socket]
+ListenStream=/run/oculus-home-migrate.sock
+SocketMode=0600
+Accept=yes
+
+[Install]
+WantedBy=sockets.target

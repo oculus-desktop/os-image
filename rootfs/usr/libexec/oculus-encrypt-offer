@@ -1,0 +1,245 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Oculus Desktop Project
+"""The login screen's offer to encrypt an existing computer's system disk (ADR 0028).
+
+Serves one request per connection from the greeter (oculus-encrypt-offer@.service), a line of JSON each way:
+  {"op": "status"}  -> {"offer", "tpm", "mains", "progress", "failed"}
+  {"op": "skip"}    -> never offered again (Settings, Disks still does it)
+  {"op": "key"}     -> {"key"}: a new word recovery key, kept here for the "encrypt" that follows
+  status also says "swap": the letter recovery key can be exchanged for one of English words
+  {"op": "swap-skip"}                              -> never offered again (Settings, Disks still does it)
+  {"op": "swap-start", "user", "password", "old"}  -> {"words", "confirm"}; "old" is only needed without a TPM
+  {"op": "swap-confirm", "words"}                  -> {"ok"}, once the three words asked for match
+  {"op": "encrypt", "mode": "tpm" or "passphrase", "user", "password"}  (an administrator) -> {"ok"}, then restarts
+The encryption itself is what Disks does: oculus-disks-helper and the 47oculus-encrypt initramfs step.
+"""
+import grp
+import importlib.machinery
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/lib/oculus")
+import recovery_words  # noqa: E402
+
+HELPER = "/usr/libexec/oculus-disks-helper"
+STAMP = "/var/lib/oculus/initial-setup.done"
+SKIPPED = "/var/lib/oculus/encrypt-offer.skipped"
+SWAP_SKIPPED = "/var/lib/oculus/recovery-swap.skipped"
+RUN = "/run/oculus-encrypt-offer"
+# Keyboard layouts that cannot type English words at the boot prompt, where the key is typed
+NOT_LATIN = ("am", "ara", "bd", "bg", "by", "et", "ge", "gr", "il", "in", "iq", "ir", "kg", "kh", "kz", "la", "lk",
+             "mk", "mm", "mn", "mv", "np", "rs", "ru", "sy", "th", "ua")
+CREDENTIAL = "/boot/oculus/encrypt.cred"
+MAPPER = "/dev/mapper/oculus-root"
+
+
+def load_helper():
+    loader = importlib.machinery.SourceFileLoader("disks_helper", HELPER)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+def output(*argv, check=True, **options):
+    return subprocess.run(argv, capture_output=True, text=True, check=check, **options).stdout.strip()
+
+
+def system_device():
+    return os.path.realpath(output("findmnt", "--noheadings", "--nofsroot", "--output", "SOURCE", "/sysroot"))
+
+
+def can_encrypt(device):
+    """What schedule_os_encrypt would accept, leaving aside what is only true for now (power, a staged update)"""
+    boot = output("findmnt", "--noheadings", "--nofsroot", "--output", "SOURCE", "--target", "/boot")
+    kind, fstype = (output("lsblk", "--nodeps", "--noheadings", "--output", column, device) for column in ("TYPE", "FSTYPE"))
+    return kind != "crypt" and fstype in ("btrfs", "ext4") and os.path.realpath(boot) != device
+
+
+def has_tpm():
+    """The installer's condition for unlocking without a passphrase: a TPM 2.0 and Secure Boot"""
+    return os.path.exists("/dev/tpmrm0") and "SecureBoot enabled" in output("mokutil", "--sb-state", check=False)
+
+
+def read(path):
+    try:
+        with open(path) as handle:
+            return handle.read().strip()
+    except OSError:
+        return None
+
+
+def encrypting(pending):
+    return os.path.isdir(pending) and bool(os.listdir(pending))
+
+
+def reports(run):
+    names = os.listdir(run) if os.path.isdir(run) else []
+    return [os.path.join(run, name) for name in names if name.endswith(".progress")]
+
+
+def percent(path):
+    try:
+        line = json.loads(read(path))
+        return int(100 * int(line["device_bytes"]) / int(line["device_size"]))
+    except (TypeError, ValueError, KeyError, ZeroDivisionError):
+        return 0
+
+
+def luks_device():
+    """The encrypted partition under the system volume, or None"""
+    device = system_device()
+    if output("lsblk", "--nodeps", "--noheadings", "--output", "TYPE", device) != "crypt":
+        return None
+    # The device itself, then what it is made on: the partition, then its disk
+    below = output("lsblk", "--inverse", "--noheadings", "--list", "--output", "PATH", device).split()
+    return below[1] if len(below) > 1 else None
+
+
+def can_swap(helper):
+    if not os.path.exists(STAMP) or os.path.exists(SWAP_SKIPPED):
+        return False
+    if (helper.keymap() or "us").split("-")[0] in NOT_LATIN:
+        return False
+    try:
+        device = luks_device()
+        if device is None:
+            return False
+        keys = helper.recovery_status(device)
+        # Someone who has words already, and then made a letter key, meant to
+        return keys["letters"] and not keys["words"]
+    except (helper.Refused, subprocess.CalledProcessError, ValueError):
+        return False
+
+
+def swap_start(helper, request):
+    if not is_administrator(str(request.get("user", "")), str(request.get("password", ""))):
+        return {"error": "password"}
+    if not can_swap(helper):
+        return {"error": "There is no recovery key to replace"}
+    old = str(request.get("old", "")).strip()
+    try:
+        return helper.recovery_add(luks_device(), old)
+    except helper.Refused as refusal:
+        print(refusal, file=sys.stderr)
+        # The TPM could not open the volume, or the typed key did not
+        return {"error": "old-key"}
+
+
+def status(helper):
+    with open("/proc/cmdline") as handle:
+        scheduled = "oculus.encrypt=" in handle.read()
+    offer = (os.path.exists(STAMP) and not os.path.exists(SKIPPED) and not scheduled and can_encrypt(system_device()))
+    failed = read(os.path.join(helper.RUN_DIR, "root.failed"))
+    progress = None
+    # Also in the first moments, before the finish step has started and anything has reported how far it is
+    if encrypting(helper.PENDING_DIR) or (scheduled and os.path.exists(MAPPER) and not reports(helper.RUN_DIR)):
+        progress = max([percent(path) for path in reports(helper.RUN_DIR)], default=0)
+    swap = not offer and not scheduled and progress is None and can_swap(helper)
+    return {"swap": swap, "offer": offer, "tpm": offer and has_tpm(), "mains": helper.on_mains_power(), "progress": progress,
+            "failed": None if failed == "skipped" else failed}
+
+
+def is_administrator(user, password):
+    try:
+        if user not in grp.getgrnam("wheel").gr_mem:
+            record = json.loads(output("homectl", "--no-ask-password", "inspect", user, "--json=short"))
+            if "wheel" not in record.get("memberOf", []):
+                return False
+    except (KeyError, ValueError, subprocess.CalledProcessError):
+        return False
+    from gi.repository import Gio, GLib
+    try:
+        Gio.bus_get_sync(Gio.BusType.SYSTEM).call_sync(
+            "org.freedesktop.home1", "/org/freedesktop/home1", "org.freedesktop.home1.Manager", "AuthenticateHome",
+            GLib.Variant("(ss)", (user, json.dumps({"password": [password]}))), None, Gio.DBusCallFlags.NONE,
+            300000, None)
+    except GLib.Error:
+        return False
+    return True
+
+
+def seal(key):
+    """Puts the key where only this computer's own startup can read it, until the TPM is enrolled in the volume"""
+    subprocess.run(["mount", "-o", "remount,rw", "/boot"], check=True)
+    try:
+        os.makedirs(os.path.dirname(CREDENTIAL), mode=0o700, exist_ok=True)
+        subprocess.run(["systemd-creds", "encrypt", "--with-key=tpm2", "--tpm2-pcrs=7", "--name=oculus-encrypt",
+                        "-", CREDENTIAL], input=key, text=True, check=True, capture_output=True)
+        os.sync()
+    finally:
+        subprocess.run(["mount", "-o", "remount,ro", "/boot"])
+
+
+def encrypt(helper, request):
+    if not is_administrator(str(request.get("user", "")), str(request.get("password", ""))):
+        return {"error": "password"}
+    current = status(helper)
+    if not current["offer"]:
+        return {"error": "This computer's disk cannot be encrypted now"}
+    mode = request.get("mode")
+    if mode == "tpm":
+        key = read(os.path.join(RUN, "key"))
+        if not current["tpm"] or not key:
+            return {"error": "Unlocking without a passphrase is not available"}
+        seal(key)
+    elif mode != "passphrase":
+        return {"error": "invalid request"}
+    boot = output("findmnt", "--noheadings", "--output", "UUID", "/boot") if mode == "tpm" else None
+    try:
+        helper.schedule_os_encrypt(system_device(), tpm_boot=boot)
+    except helper.Refused as refusal:
+        return {"error": str(refusal)}
+    return {"ok": True}
+
+
+def handle(helper, request):
+    op = request.get("op")
+    if op == "status":
+        return status(helper)
+    if op == "skip":
+        with open(SKIPPED, "w"):
+            pass
+        return {"ok": True}
+    if op == "swap-skip":
+        with open(SWAP_SKIPPED, "w"):
+            pass
+        return {"ok": True}
+    if op == "swap-start":
+        return swap_start(helper, request)
+    if op == "swap-confirm":
+        try:
+            helper.recovery_commit(luks_device(), str(request.get("words", "")))
+        except helper.Refused as refusal:
+            return {"error": str(refusal)}
+        return {"ok": True}
+    if op == "key":
+        key = recovery_words.generate()
+        path = os.path.join(RUN, "key")
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle_:
+            handle_.write(key)
+        return {"key": key}
+    if op == "encrypt":
+        return encrypt(helper, request)
+    return {"error": "invalid request"}
+
+
+def main():
+    os.umask(0o077)
+    os.makedirs(RUN, mode=0o700, exist_ok=True)
+    try:
+        request = json.loads(sys.stdin.readline(8192))
+        reply = handle(load_helper(), request)
+    except Exception as error:
+        print(error, file=sys.stderr)
+        request, reply = {}, {"error": "Something went wrong"}
+    print(json.dumps(reply), flush=True)
+    if request.get("op") == "encrypt" and reply.get("ok"):
+        subprocess.run(["systemctl", "--no-block", "reboot"])
+
+
+if __name__ == "__main__":
+    main()

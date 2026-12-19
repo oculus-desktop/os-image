@@ -1,0 +1,13 @@
+[Unit]
+Description=Finish an interrupted home folder migration
+ConditionDirectoryNotEmpty=/var/lib/oculus/home-migrate
+After=systemd-homed.service
+Wants=systemd-homed.service
+Before=greetd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/oculus-home-migrate --recover
+
+[Install]
+WantedBy=multi-user.target

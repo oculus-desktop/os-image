@@ -1,0 +1,7 @@
+; Home folder migration (ADR 0028). The login screen's PAM stack (xdm_t) talks to oculus-home-migrate, which runs as
+; unconfined_service_t; oculus-keyring.cil already lets xdm_t connect to such a service through a xdm_var_run_t socket.
+(filecon "/run/oculus-home-migrate\.sock" socket (system_u object_r xdm_var_run_t ((s0) (s0))))
+(filecon "/run/oculus-encrypt-offer\.sock" socket (system_u object_r xdm_var_run_t ((s0) (s0))))
+; Every sign-in service (sshd, login, su...) must be able to see that a home is half moved and refuse. etc_t is what they
+; can all read. The migrator relabels the folder when it makes it, and files in it inherit the type.
+(filecon "/var/lib/oculus/home-migrate(/.*)?" any (system_u object_r etc_t ((s0) (s0))))

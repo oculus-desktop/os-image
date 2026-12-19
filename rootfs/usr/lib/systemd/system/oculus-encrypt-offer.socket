@@ -1,0 +1,12 @@
+[Unit]
+Description=Disk encryption offer on the login screen
+
+[Socket]
+ListenStream=/run/oculus-encrypt-offer.sock
+SocketUser=root
+SocketGroup=greetd
+SocketMode=0660
+Accept=yes
+
+[Install]
+WantedBy=sockets.target

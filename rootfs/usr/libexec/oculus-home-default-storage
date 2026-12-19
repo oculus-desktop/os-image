@@ -1,0 +1,21 @@
+#!/usr/bin/bash
+# New homes are Btrfs subvolumes when the disk under them is encrypted, and LUKS images otherwise (ADR 0028).
+# homed reads this when it starts; accounts made by Initial Setup say what they want themselves.
+set -euo pipefail
+
+conf=${OCULUS_HOMED_CONF:-/etc/systemd/homed.conf.d/10-oculus-storage.conf}
+homes=${OCULUS_HOMES:-/var/home}
+
+encrypted() {
+    [ "$(findmnt --noheadings --output FSTYPE --target "$homes")" = btrfs ] || return 1
+    local source
+    source=$(findmnt --noheadings --nofsroot --output SOURCE --target "$homes")
+    lsblk --inverse --noheadings --raw --output TYPE "$source" | grep -qx crypt
+}
+
+if encrypted; then
+    mkdir -p "$(dirname "$conf")"
+    printf '[Home]\nDefaultStorage=subvolume\n' > "$conf"
+else
+    rm -f "$conf"
+fi

@@ -79,7 +79,8 @@ def main():
             continue
         status = next(iter(record.get("status", {}).values()), {})
         per_machine = next(iter(record.get("perMachine", [])), {})
-        storage = per_machine.get("storage", record.get("storage"))
+        bound = next(iter(record.get("binding", {}).values()), {})
+        storage = bound.get("storage", per_machine.get("storage", record.get("storage")))
         if storage != "luks" or status.get("fileSystemType") != "btrfs":
             continue
         disk_size, disk_floor = status.get("diskSize"), status.get("diskFloor")

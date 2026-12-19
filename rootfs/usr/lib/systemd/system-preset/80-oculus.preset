@@ -3,6 +3,13 @@ enable greetd.service
 # PIN sign-in at the login and lock screens
 enable oculus-pin.socket
 enable systemd-homed.service
+# LUKS home folders to btrfs subvolumes, at the next sign-in (ADR 0028)
+enable oculus-home-migrate.socket
+enable oculus-home-migrate-recover.service
+# The login screen offers to encrypt an unencrypted computer (ADR 0028)
+enable oculus-encrypt-offer.socket
+# New homes are subvolumes on an encrypted disk
+enable oculus-home-default-storage.service
 enable stratisd.service
 enable podman.socket
 enable firewalld.service

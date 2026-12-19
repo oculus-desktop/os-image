@@ -1,0 +1,8 @@
+[Unit]
+Description=Answer the login screen about disk encryption
+
+[Service]
+ExecStart=/usr/libexec/oculus-encrypt-offer
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal

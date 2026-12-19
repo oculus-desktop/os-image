@@ -7,12 +7,12 @@ check() {
 }
 
 depends() {
-    echo crypt systemd-ask-password
+    echo crypt systemd-ask-password tpm2-tss
     return 0
 }
 
 install() {
-    inst_multiple cryptsetup btrfs resize2fs e2fsck wipefs grep blkid blockdev mount umount mktemp systemd-ask-password
+    inst_multiple cryptsetup btrfs resize2fs e2fsck wipefs grep blkid blockdev mount umount mktemp systemd-ask-password systemd-creds
     inst_simple "$moddir/oculus-encrypt-root" /usr/libexec/oculus-encrypt-root
     inst_simple "$moddir/oculus-encrypt-root.service" "$systemdsystemunitdir/oculus-encrypt-root.service"
     $SYSTEMCTL -q --root "$initdir" add-wants initrd.target oculus-encrypt-root.service

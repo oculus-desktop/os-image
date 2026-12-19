@@ -1,0 +1,13 @@
+[Unit]
+Description=Choose how new home folders are stored
+Documentation=file:///usr/libexec/oculus-home-default-storage
+DefaultDependencies=no
+After=local-fs.target
+Before=systemd-homed.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/oculus-home-default-storage
+
+[Install]
+WantedBy=systemd-homed.service

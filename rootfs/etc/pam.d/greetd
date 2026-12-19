@@ -6,6 +6,8 @@
 # PIN sign-in (see oculus-desktop/oculus-keyring): a PIN becomes the password here. Only for the local screens, never a
 # service that remote sign-ins use.
 -auth       [success=ignore ignore=ignore default=die] pam_oculus_pin.so
+# Moves a LUKS home into a btrfs subvolume (ADR 0028). Before system-auth, so systemd-homed does not hold the home yet
+auth       [success=ignore ignore=ignore default=die] pam_oculus_home_migrate.so
 auth       substack    system-auth
 # The Secret Service keyring (oo7). With a TPM it is encrypted with a key sealed to it, which oo7-daemon reads itself;
 # this hook moves a keyring over while the password is at hand (see oculus-desktop/oculus-keyring). Without a TPM,

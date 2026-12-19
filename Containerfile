@@ -196,6 +196,13 @@ RUN dnf -y install switcheroo-control mokutil && dnf clean all
 # TIER 2 (final image): the Oculus layers on top of tier 1. CI passes the published tier 1 as FEDORA_TIER; building
 # without it builds tier 1 here first.
 # ---------------------------------------------------------------------------
+# The PAM module of the home folder migration, compiled here so that no compiler ends up in the image
+FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION} AS pam-build
+RUN dnf install -y gcc pam-devel
+COPY src/pam_oculus_home_migrate.c /src/
+RUN gcc -O2 -Wall -Wextra -Werror -Wno-unused-parameter -fPIC -shared -Wl,-z,relro,-z,now \
+    -o /pam_oculus_home_migrate.so /src/pam_oculus_home_migrate.c -lpam
+
 FROM ${FEDORA_TIER}
 
 ARG KERNEL_VERSION
@@ -292,13 +299,20 @@ RUN ! ls /usr/share/wayland-sessions/ /usr/share/xsessions/ 2>/dev/null | grep -
 # mDNS: without with-mdns4 no `.local` name resolves, so network printers are found but cannot be added.
 # Overlays go in /etc (bootc lint rejects /usr/etc inside container images).
 COPY rootfs/ /
+COPY --from=pam-build /pam_oculus_home_migrate.so /usr/lib64/security/
 RUN mkdir -p /etc/dconf/profile \
     && printf 'user-db:user\nsystem-db:local\n' > /etc/dconf/profile/user \
     && dconf update \
     && semodule -n -i /usr/share/oculus/selinux/oculus-keyring.cil \
+    && semodule -n -i /usr/share/oculus/selinux/oculus-home.cil \
     && authselect create-profile oculus -b local --symlink-meta --symlink-pam \
     && sed -i 's/^hosts:.*/hosts:      files myhostname malcontent {if "with-mdns4":mdns4_minimal [NOTFOUND=return]} resolve [!UNAVAIL=return] dns/' /etc/authselect/custom/oculus/nsswitch.conf \
     && authselect select custom/oculus with-silent-lastlog with-systemd-homed with-group-merging with-mdns4 --force \
+    && for stack in system-auth password-auth; do \
+         cp --remove-destination "$(readlink -f /etc/authselect/custom/oculus/$stack)" /etc/authselect/custom/oculus/$stack \
+         && sed -i '0,/^account/s//account     requisite                    pam_oculus_home_migrate.so\n&/' /etc/authselect/custom/oculus/$stack; done \
+    && authselect apply-changes \
+    && grep -q pam_oculus_home_migrate /etc/pam.d/system-auth && grep -q pam_oculus_home_migrate /etc/pam.d/password-auth \
     && grep -q '^group:.*\[SUCCESS=merge\].*systemd' /etc/authselect/nsswitch.conf \
     && grep -q '^hosts:.*mdns4_minimal \[NOTFOUND=return\]' /etc/authselect/nsswitch.conf \
     && ln -sf firewalld-workstation.conf /etc/firewalld/firewalld.conf \
