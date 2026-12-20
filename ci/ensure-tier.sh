@@ -3,8 +3,9 @@
 # published and current, rebuilding it only when something it depends on changed.
 #
 # Fingerprint (label org.oculus.tier1.intent on the published image), what we ask for:
-#   fedora-bootc digest, the tier-1 section of the Containerfile, nvidia/*.sh it uses, kernel, NVIDIA driver and the
-#   Universal Blue akmods image digest. Names alone never notice a new Fedora version, so when the intent is unchanged the
+#   fedora-bootc digest, the tier-1 section of the Containerfile, the Fedora packages the Oculus RPMs pull in (the
+#   closure-probe stage's list, built here: a new Oculus package matters only if it needs something new from Fedora),
+#   nvidia/*.sh it uses, kernel, NVIDIA driver and the Universal Blue akmods image digests. Names alone never notice a new Fedora version, so when the intent is unchanged the
 #   published image is also asked what Fedora would change (dnf upgrade --assumeno): any pending transaction rebuilds.
 #
 # Outputs (GITHUB_OUTPUT): tier (image@digest to pass as FEDORA_TIER, empty = build tier 1 inside the final build),
@@ -21,10 +22,18 @@ if [ -z "${CAN_PUSH:-}" ]; then
     emit tier ""; emit tier_rebuilt false; exit 0
 fi
 
-# Tier-1 section: from the closure probe up to tier 2
-section="$(awk '/^FROM base AS closure-probe/{on=1} /^# TIER 2/{on=0} on' "$root/Containerfile")"
+# Tier-1 section: the fedora-tier stage, up to tier 2
+section="$(awk '/^FROM base AS fedora-tier/{on=1} /^# TIER 2/{on=0} on' "$root/Containerfile")"
 [ -n "$section" ] || { echo "cannot find the tier-1 section of the Containerfile" >&2; exit 1; }
-intent="$( { printf '%s\n' "$section" "$BASE_DIGEST" "$KERNEL_VERSION" "$NVIDIA_VERSION" "${NVIDIA_AKMODS:?}" "${UBLUE_AKMODS:?}"
+
+build_args=(--build-arg "KERNEL_VERSION=$KERNEL_VERSION" --build-arg "NVIDIA_VERSION=$NVIDIA_VERSION"
+            --build-arg "NVIDIA_AKMODS=${NVIDIA_AKMODS:?}" --build-arg "UBLUE_AKMODS=${UBLUE_AKMODS:?}")
+# A tier rebuild below reuses these layers
+podman build --pull=always --target closure-probe "${build_args[@]}" -t "$repo:probe" "$root" >&2
+closure="$(podman run --rm "$repo:probe" cat /closure.txt)"
+[ -n "$closure" ] || { echo "the closure probe listed nothing" >&2; exit 1; }
+
+intent="$( { printf '%s\n' "$section" "$closure" "$BASE_DIGEST" "$KERNEL_VERSION" "$NVIDIA_VERSION" "${NVIDIA_AKMODS:?}" "${UBLUE_AKMODS:?}"
              cat "$root/drivers/install.sh"
              cat "$root/nvidia/pin-kernel.sh" "$root/nvidia/install-userspace.sh" "$root/nvidia/lib.sh" \
                 "$root/nvidia/akmods-ublue.der" "$root/nvidia/oculus-module-signing.der"; } | fp)"
@@ -50,10 +59,7 @@ if [ "$rebuild" = 0 ]; then
 fi
 
 echo "rebuilding tier 1: $reason" >&2
-args=(--pull=always --target fedora-tier
-      --build-arg "KERNEL_VERSION=$KERNEL_VERSION" --build-arg "NVIDIA_VERSION=$NVIDIA_VERSION"
-      --build-arg "NVIDIA_AKMODS=$NVIDIA_AKMODS"
-      --build-arg "UBLUE_AKMODS=$UBLUE_AKMODS"
+args=(--pull=always --target fedora-tier "${build_args[@]}"
       --label "org.oculus.tier1.intent=$intent" --label "org.oculus.base.digest=$BASE_DIGEST")
 podman build "${args[@]}" -t "$repo:ci" "$root" >&2
 # Regroup by package and publish, following the published tier: a Fedora update then re-ships only the packages that

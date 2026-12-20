@@ -64,6 +64,7 @@ jobs:
           tests/test-polkit-admin.sh
           tests/test-keyring-tpm.sh
           tests/test-rebuild-guard.sh
+          tests/test-ensure-tier.sh
           tests/test-sign-image.sh
           tests/test-xbox-firmware.sh
           tests/test-mok-status.sh
