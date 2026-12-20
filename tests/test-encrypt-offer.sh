@@ -24,6 +24,10 @@ offer.homed_record = lambda user: {"realName": "Kit", "memberOf": ["wheel"] if u
     if os.path.exists(f"{offer.HOMED_RECORDS}/{user}.identity") else None
 offer.SHADOW = work + "/shadow"
 offer.RUN = work
+# The word list is in the image, not on the machine that runs the tests
+wordlist = os.path.join(os.environ["LIB"], "../../share/oculus/wordlist/eff_large_wordlist.txt")
+generate = offer.recovery_words.generate
+offer.recovery_words.generate = lambda: generate(wordlist)
 offer.WRONG_PASSWORD_DELAY = 0
 os.mkdir(offer.HOMED_RECORDS)
 open(offer.HOMED_RECORDS + "/child.identity", "w").close()
