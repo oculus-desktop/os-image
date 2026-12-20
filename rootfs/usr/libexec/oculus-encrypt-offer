@@ -4,7 +4,8 @@
 """The login screen's offer to encrypt an existing computer's system disk (ADR 0028).
 
 Serves one request per connection from the greeter (oculus-encrypt-offer@.service), a line of JSON each way:
-  {"op": "status"}  -> {"offer", "tpm", "mains", "progress", "failed"}
+  {"op": "status"}  -> {"offer", "tpm", "mains", "progress", "failed", "approvers"}
+                       approvers: [{"user", "name", "parent"}], the accounts that can agree
   {"op": "skip"}    -> never offered again (Settings, Disks still does it)
   {"op": "key"}     -> {"key"}: a new word recovery key, kept here for the "encrypt" that follows
   status also says "swap": the letter recovery key can be exchanged for one of English words
@@ -12,15 +13,21 @@ Serves one request per connection from the greeter (oculus-encrypt-offer@.servic
   {"op": "swap-start", "user", "password", "old"}  -> {"words", "confirm"}; "old" is only needed without a TPM
   {"op": "swap-confirm", "words"}                  -> {"ok"}, once the three words asked for match
   {"op": "encrypt", "mode": "tpm" or "passphrase", "user", "password"}  (an administrator) -> {"ok"}, then restarts
+On a child's computer, where only parents can agree (parental controls), "key" also needs "user" and "password", and
+"skip" and "swap-skip" are only recorded when they come with a parent's.
 The encryption itself is what Disks does: oculus-disks-helper and the 47oculus-encrypt initramfs step.
 """
+import ctypes
 import grp
+import hmac
 import importlib.machinery
 import importlib.util
 import json
 import os
+import pwd
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, "/usr/lib/oculus")
 import recovery_words  # noqa: E402
@@ -35,6 +42,11 @@ NOT_LATIN = ("am", "ara", "bd", "bg", "by", "et", "ge", "gr", "il", "in", "iq", 
              "mk", "mm", "mn", "mv", "np", "rs", "ru", "sy", "th", "ua")
 CREDENTIAL = "/boot/oculus/encrypt.cred"
 MAPPER = "/dev/mapper/oculus-root"
+HOMED_RECORDS = "/var/lib/systemd/home"
+SHADOW = "/etc/shadow"
+# The group of the accounts parents use from their own computers (oculus-family)
+PARENTS = "oculus-remote-admin"
+WRONG_PASSWORD_DELAY = 3
 
 
 def load_helper():
@@ -99,8 +111,70 @@ def luks_device():
     return below[1] if len(below) > 1 else None
 
 
+def members(group):
+    try:
+        return set(grp.getgrnam(group).gr_mem)
+    except KeyError:
+        return set()
+
+
+def homed_record(user):
+    """systemd-homed's record of the account, or None for an account that is not homed's"""
+    if not os.path.exists(os.path.join(HOMED_RECORDS, user + ".identity")):
+        return None
+    try:
+        return json.loads(output("homectl", "--no-ask-password", "inspect", user, "--json=short"))
+    except (ValueError, subprocess.CalledProcessError):
+        return None
+
+
+def homed_users():
+    try:
+        names = os.listdir(HOMED_RECORDS)
+    except OSError:
+        return set()
+    return {name[:-len(".identity")] for name in names if name.endswith(".identity")}
+
+
+def approvers():
+    """The administrators, who can agree at the login screen: this computer's own first, then parents"""
+    wheel = members("wheel")
+    parents = members(PARENTS)
+    found = []
+    for user in wheel | homed_users():
+        record = homed_record(user)
+        if record is not None:
+            if user not in wheel and "wheel" not in record.get("memberOf", []):
+                continue
+            name = record.get("realName", "")
+        else:
+            try:
+                name = pwd.getpwnam(user).pw_gecos.split(",")[0]
+            except KeyError:
+                continue
+        parent = user in parents
+        if parent:
+            name = name.removesuffix(" (Remote Administrator)")
+        found.append({"user": user, "name": name or user, "parent": parent})
+    return sorted(found, key=lambda entry: (entry["parent"], entry["name"].casefold(), entry["user"]))
+
+
+def parents_only():
+    """A child's computer: nobody who uses it can agree, only a parent"""
+    found = approvers()
+    return bool(found) and all(entry["parent"] for entry in found)
+
+
+def skipped(marker):
+    record = read(marker)
+    if record is None:
+        return False
+    # Where only a parent can agree, only a parent can say no for good: not a child, then or on an earlier build
+    return record == "parent" or not parents_only()
+
+
 def can_swap(helper):
-    if not os.path.exists(STAMP) or os.path.exists(SWAP_SKIPPED):
+    if not os.path.exists(STAMP) or skipped(SWAP_SKIPPED):
         return False
     if (helper.keymap() or "us").split("-")[0] in NOT_LATIN:
         return False
@@ -116,7 +190,7 @@ def can_swap(helper):
 
 
 def swap_start(helper, request):
-    if not is_administrator(str(request.get("user", "")), str(request.get("password", ""))):
+    if not agreed(request):
         return {"error": "password"}
     if not can_swap(helper):
         return {"error": "There is no recovery key to replace"}
@@ -132,7 +206,7 @@ def swap_start(helper, request):
 def status(helper):
     with open("/proc/cmdline") as handle:
         scheduled = "oculus.encrypt=" in handle.read()
-    offer = (os.path.exists(STAMP) and not os.path.exists(SKIPPED) and not scheduled and can_encrypt(system_device()))
+    offer = (os.path.exists(STAMP) and not skipped(SKIPPED) and not scheduled and can_encrypt(system_device()))
     failed = read(os.path.join(helper.RUN_DIR, "root.failed"))
     progress = None
     # Also in the first moments, before the finish step has started and anything has reported how far it is
@@ -140,17 +214,32 @@ def status(helper):
         progress = max([percent(path) for path in reports(helper.RUN_DIR)], default=0)
     swap = not offer and not scheduled and progress is None and can_swap(helper)
     return {"swap": swap, "offer": offer, "tpm": offer and has_tpm(), "mains": helper.on_mains_power(), "progress": progress,
-            "failed": None if failed == "skipped" else failed}
+            "failed": None if failed == "skipped" else failed, "approvers": approvers()}
 
 
-def is_administrator(user, password):
-    try:
-        if user not in grp.getgrnam("wheel").gr_mem:
-            record = json.loads(output("homectl", "--no-ask-password", "inspect", user, "--json=short"))
-            if "wheel" not in record.get("memberOf", []):
-                return False
-    except (KeyError, ValueError, subprocess.CalledProcessError):
+def shadow_hash(user):
+    with open(SHADOW) as handle:
+        for line in handle:
+            fields = line.split(":")
+            if len(fields) > 1 and fields[0] == user:
+                return fields[1]
+    return ""
+
+
+def unix_password(user, password):
+    """An account in /etc/passwd, such as a parent's: its password against the hash in /etc/shadow"""
+    expected = shadow_hash(user)
+    # Empty, or locked ("!") or without a password ("*")
+    if not expected.startswith("$") or "\0" in password:
         return False
+    libcrypt = ctypes.CDLL("libcrypt.so.2")
+    libcrypt.crypt.restype = ctypes.c_char_p
+    libcrypt.crypt.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+    made = libcrypt.crypt(password.encode(), expected.encode())
+    return made is not None and hmac.compare_digest(made, expected.encode())
+
+
+def homed_password(user, password):
     from gi.repository import Gio, GLib
     try:
         Gio.bus_get_sync(Gio.BusType.SYSTEM).call_sync(
@@ -160,6 +249,35 @@ def is_administrator(user, password):
     except GLib.Error:
         return False
     return True
+
+
+def is_administrator(user, password):
+    """This only agrees to what is asked here: it signs nobody in, so a parent's account can do it"""
+    if user not in [entry["user"] for entry in approvers()]:
+        return False
+    check = homed_password if homed_record(user) is not None else unix_password
+    if check(user, password):
+        return True
+    time.sleep(WRONG_PASSWORD_DELAY)
+    return False
+
+
+def agreed(request):
+    return is_administrator(str(request.get("user", "")), str(request.get("password", "")))
+
+
+def skip(marker, request):
+    record = ""
+    if "password" in request:
+        if not agreed(request):
+            return {"error": "password"}
+        if request.get("user") in members(PARENTS):
+            record = "parent"
+    # On a child's computer, "not now" without a parent is only for now
+    if record or not parents_only():
+        with open(marker, "w") as handle:
+            handle.write(record)
+    return {"ok": True}
 
 
 def seal(key):
@@ -175,7 +293,7 @@ def seal(key):
 
 
 def encrypt(helper, request):
-    if not is_administrator(str(request.get("user", "")), str(request.get("password", ""))):
+    if not agreed(request):
         return {"error": "password"}
     current = status(helper)
     if not current["offer"]:
@@ -201,13 +319,9 @@ def handle(helper, request):
     if op == "status":
         return status(helper)
     if op == "skip":
-        with open(SKIPPED, "w"):
-            pass
-        return {"ok": True}
+        return skip(SKIPPED, request)
     if op == "swap-skip":
-        with open(SWAP_SKIPPED, "w"):
-            pass
-        return {"ok": True}
+        return skip(SWAP_SKIPPED, request)
     if op == "swap-start":
         return swap_start(helper, request)
     if op == "swap-confirm":
@@ -217,6 +331,9 @@ def handle(helper, request):
             return {"error": str(refusal)}
         return {"ok": True}
     if op == "key":
+        # A child must not see what opens the disk from other media, past the parental controls
+        if parents_only() and not agreed(request):
+            return {"error": "password"}
         key = recovery_words.generate()
         path = os.path.join(RUN, "key")
         with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle_:

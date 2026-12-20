@@ -1,7 +1,9 @@
 [Unit]
 Description=Finish encrypting the system volume
 Documentation=file:///usr/libexec/oculus-disks-helper
-ConditionKernelCommandLine=oculus.encrypt
+# While encrypting, or once afterwards to delete the sealed copy of the recovery key
+ConditionKernelCommandLine=|oculus.encrypt
+ConditionPathExists=|/boot/oculus/encrypt.cred
 ConditionPathExists=/usr/libexec/oculus-disks-helper
 After=local-fs.target
 

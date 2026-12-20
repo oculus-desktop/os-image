@@ -70,6 +70,7 @@ jobs:
           tests/test-home-grow.sh
           tests/test-recovery-words.sh
           tests/test-home-default-storage.sh
+          tests/test-encrypt-offer.sh
 
       # NVIDIA driver and kernel come from Universal Blue's akmods image (their signed modules, which Easy Anti-Cheat
       # accepts). The kernel is held back while their modules trail Fedora's newest kernel.
