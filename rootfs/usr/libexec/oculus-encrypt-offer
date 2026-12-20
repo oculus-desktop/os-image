@@ -226,16 +226,24 @@ def shadow_hash(user):
     return ""
 
 
+def libcrypt():
+    """Fedora's name for it, then the one on the Ubuntu machines that run the tests"""
+    try:
+        library = ctypes.CDLL("libcrypt.so.2")
+    except OSError:
+        library = ctypes.CDLL("libcrypt.so.1")
+    library.crypt.restype = ctypes.c_char_p
+    library.crypt.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+    return library
+
+
 def unix_password(user, password):
     """An account in /etc/passwd, such as a parent's: its password against the hash in /etc/shadow"""
     expected = shadow_hash(user)
     # Empty, or locked ("!") or without a password ("*")
     if not expected.startswith("$") or "\0" in password:
         return False
-    libcrypt = ctypes.CDLL("libcrypt.so.2")
-    libcrypt.crypt.restype = ctypes.c_char_p
-    libcrypt.crypt.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
-    made = libcrypt.crypt(password.encode(), expected.encode())
+    made = libcrypt().crypt(password.encode(), expected.encode())
     return made is not None and hmac.compare_digest(made, expected.encode())
 
 

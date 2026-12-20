@@ -5,7 +5,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 OFFER="$root/rootfs/usr/libexec/oculus-encrypt-offer" LIB="$root/rootfs/usr/lib/oculus" WORK="$work" python3 -B - <<'PY'
-import ctypes, importlib.machinery, importlib.util, os, sys, types
+import importlib.machinery, importlib.util, os, sys, types
 
 sys.path.insert(0, os.environ["LIB"])
 loader = importlib.machinery.SourceFileLoader("offer", os.environ["OFFER"])
@@ -13,9 +13,7 @@ offer = importlib.util.module_from_spec(importlib.util.spec_from_loader("offer",
 loader.exec_module(offer)
 work = os.environ["WORK"]
 
-libcrypt = ctypes.CDLL("libcrypt.so.2")
-libcrypt.crypt.restype = ctypes.c_char_p
-hashed = libcrypt.crypt(b"right horse", b"$6$testsalt$").decode()
+hashed = offer.libcrypt().crypt(b"right horse", b"$6$testsalt$").decode()
 
 groups = {"wheel": ["parent-alex", "parent-locked"], offer.PARENTS: ["parent-alex", "parent-locked"]}
 accounts = {"parent-alex": "Alex Doe (Remote Administrator)", "parent-locked": "", "sam": "Sam,,,"}
