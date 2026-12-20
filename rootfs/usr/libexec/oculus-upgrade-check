@@ -1,0 +1,52 @@
+#!/bin/bash
+# Oculus Desktop: refuse an upgrade that would stop an installed app's services from working. The image to come says
+# what it has (label org.oculus.provides), so this is answered before anything is downloaded. Run before every
+# upgrade this system stages by itself or from Settings; `bootc` in a terminal is not held back.
+#
+# Exit 0: go ahead. Exit 1: don't; the reason is printed, and when apps are in the way they are listed, one
+# "<app-id><tab><what is missing>" line each, in /run/oculus/upgrade-blocked for Settings and the notifier.
+set -u -o pipefail
+apps=${OCULUS_APPS_DIR:-/var/lib/oculus-services/apps}
+run=${OCULUS_RUN_DIR:-/run/oculus}
+blocked=$run/upgrade-blocked
+
+allow() { rm -f "$blocked"; exit 0; }
+unknown() {
+    rm -f "$blocked"
+    echo "Can't update yet: couldn't check that your apps will work with the new version ($1)."
+    exit 1
+}
+
+# Nothing installed that could stop working
+compgen -G "$apps/*/current" >/dev/null || allow
+
+status=$(bootc status --format=json) || unknown "no system status"
+image=$(jq -r '.spec.image.image // empty' <<<"$status")
+booted=$(jq -r '.status.booted.image.imageDigest // empty' <<<"$status")
+[ "$(jq -r '.spec.image.transport // "registry"' <<<"$status")" = registry ] && [ -n "$image" ] ||
+    unknown "not updated from a registry"
+
+digest=$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://$image") || unknown "the update server didn't answer"
+[ "$digest" != "$booted" ] || allow
+
+# The repository alone: a tag is after the last slash, unlike a registry's port
+repository=${image%@*}
+name=${repository##*/}
+repository=${repository%"$name"}${name%%:*}
+config=$(skopeo inspect --config "docker://$repository@$digest") || unknown "the update server didn't answer"
+label=$(jq -r '.config.Labels["org.oculus.provides"] // empty' <<<"$config")
+[ -n "$label" ] || unknown "the new version doesn't say what it includes"
+
+result=$(base64 -d <<<"$label" | gunzip | oculus-app-access upgrade-check "$apps")
+case $? in
+    0) allow ;;
+    1) ;;
+    *) unknown "the check failed" ;;
+esac
+
+mkdir -p "$run"
+tmp=$(mktemp -p "$run") || exit 1
+printf '%s\n' "$result" >"$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$blocked"
+# One line: Settings shows the last line of what an update printed
+echo "Can't update yet. Update or uninstall these apps first: $(sed 's/\t/ (needs /; s/$/)/' <<<"$result" | paste -sd ';')"
+exit 1

@@ -143,8 +143,10 @@ jobs:
       - name: Label the image with its package list
         run: |
           list="$(podman run --rm "$IMAGE:ci" rpm -qa --qf '%{NAME} %{EVR}\n' | sort | gzip -9n | base64 -w0)"
-          printf 'FROM %s\nARG PACKAGES\nLABEL org.oculus.packages=$PACKAGES\n' "$IMAGE:ci" \
-            | podman build --timestamp 1 --build-arg "PACKAGES=$list" -t "$IMAGE:ci" -f - "$(mktemp -d)"
+          # And what it has for apps' services, so that a system can check its apps before upgrading to this image
+          provides="$(podman run --rm "$IMAGE:ci" cat /usr/share/oculus-app-services/provides | gzip -9n | base64 -w0)"
+          printf 'FROM %s\nARG PACKAGES\nARG PROVIDES\nLABEL org.oculus.packages=$PACKAGES org.oculus.provides=$PROVIDES\n' "$IMAGE:ci" \
+            | podman build --timestamp 1 --build-arg "PACKAGES=$list" --build-arg "PROVIDES=$provides" -t "$IMAGE:ci" -f - "$(mktemp -d)"
 
       - name: bootc container lint
         run: podman run --rm "$IMAGE:ci" bootc container lint

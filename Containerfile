@@ -499,4 +499,11 @@ RUN test -e /usr/lib/udev/rules.d/70-oculus-devices.rules \
     && test -x /usr/libexec/oculus-devicesd \
     && test -x /usr/bin/setfacl
 
+# What this release has for apps' services: signing checks apps against it, and an older system asks before upgrading
+# to this one (oculus-upgrade-check). The workflow also puts it on the image, as the label org.oculus.provides.
+RUN oculus-app-access provides > /usr/share/oculus-app-services/provides \
+    && grep -q '^version ' /usr/share/oculus-app-services/provides \
+    && grep -qx 'library libglib-2.0.so.0' /usr/share/oculus-app-services/provides \
+    && test -x /usr/libexec/oculus-upgrade-check
+
 RUN bootc container lint

@@ -4,4 +4,6 @@
 # every descriptor above 2: so the descriptor is made here, from the caller's stdout. Human-readable output goes to
 # stderr. Takes no arguments (polkit rule 50-oculus-bootc allows exactly this command).
 [ "$#" -eq 0 ] || { echo "usage: oculus-bootc-upgrade" >&2; exit 2; }
+# Not if an installed app would stop working
+/usr/libexec/oculus-upgrade-check || exit 1
 exec /usr/bin/bootc upgrade --progress-fd 3 3>&1 1>&2

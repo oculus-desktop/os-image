@@ -31,6 +31,8 @@ if [ "${1:-}" = "--force-check" ] || [ ! -e "$stamp" ] || [ -n "$(find "$stamp" 
         if bootc upgrade --check > "$tmp" 2>&1; then
             publish "$dir/bootc-check.txt" "$tmp"
             touch "$stamp"
+            # Which apps stand in the way, for Settings and the notifier to say
+            OCULUS_RUN_DIR="$dir" "${OCULUS_UPGRADE_CHECK:-/usr/libexec/oculus-upgrade-check}" >/dev/null 2>&1 || true
         else
             rm -f "$tmp"
         fi

@@ -22,7 +22,7 @@ echo "reboot" >> "$MOCK_NOTIFY_LOG"
 EOF
 chmod +x "$work"/bin/*
 
-export OCULUS_BOOTC_STATUS="$work/status.json"
+export OCULUS_BOOTC_STATUS="$work/status.json" OCULUS_UPGRADE_BLOCKED="$work/blocked"
 export PATH="$work/bin:$PATH" XDG_STATE_HOME="$work/state" MOCK_NOTIFY_LOG="$work/log" MOCK_BOOTC_JSON="$work/status.json"
 : > "$work/log"
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -46,5 +46,9 @@ echo '{"status":{"staged":{"image":{"imageDigest":"sha256:ccc"}},"booted":{"imag
 # 5. "Restart Now" action triggers a reboot call
 echo '{"status":{"staged":{"image":{"imageDigest":"sha256:ddd"}}}}' > "$MOCK_BOOTC_JSON"
 MOCK_ACTION=restart "$script"; grep -q reboot "$work/log" || fail "restart action did not reboot"
+
+# 6. Held back by installed apps: told once for each set of them
+printf 'com.example.App\tlibgone.so.1\n' > "$work/blocked"
+before=$(calls); "$script"; "$script"; [ "$(calls)" = $((before + 1)) ] || fail "blocked update not told exactly once"
 
 echo "ok"
