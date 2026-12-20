@@ -57,7 +57,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
-      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services \
+      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services \
       oculus-shortcut-overlay oculus-feedback oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; [ $rc -eq 0 ] || exit $rc \
     && rpm -qa --qf '%{NAME}\n' | sort -u > /after.txt \
@@ -243,12 +243,13 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
-      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services \
+      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services \
       oculus-shortcut-overlay oculus-feedback oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
-    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'flatpak*' 'glib2*' desktop-file-utils \
+    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'flatpak*' 'glib2*' 'waydroid*' desktop-file-utils \
     && rpm -q --qf '%{RELEASE}' gnome-remote-desktop | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' malcontent-libs | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' flatpak | grep -q '\.oculus' \
+    && rpm -q --qf '%{RELEASE}' waydroid | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' glib2 | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' desktop-file-utils | grep -q '\.oculus' \
     && /ci/check-rebuilds.sh oculus-pantheon \
@@ -260,7 +261,8 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
 # glib2 is Fedora Rawhide's, rebuilt (packages/specs/oculus-glib2): the XDG Intents support that picks the default
 # terminal is newer than this Fedora. desktop-file-utils is Rawhide's too: only 0.29 writes the intent.cache that lets
 # Settings list every terminal, not just the default one. gnome-remote-desktop must never ship as Fedora's build: only ours makes Gala lock the screen for an RDP client, so the
-# build fails if the repo does not have it yet. The same goes for malcontent (only ours blocks a listed site's
+# build fails if the repo does not have it yet. Waydroid comes in as a dependency of oculus-android and must be our build too:
+# only ours applies parental controls to Android apps. The same goes for malcontent (only ours blocks a listed site's
 # subdomains) and flatpak (only ours puts the website filter into every sandbox).
 # ci/check-rebuilds.sh fails the build once Fedora has a newer version than any of our rebuilds, until packages catches up.
 
@@ -312,6 +314,8 @@ RUN mkdir -p /etc/dconf/profile \
     && dconf update \
     && semodule -n -i /usr/share/oculus/selinux/oculus-keyring.cil \
     && semodule -n -i /usr/share/oculus/selinux/oculus-home.cil \
+    && semodule -n -i /usr/share/oculus/selinux/oculus-android.cil \
+    && semodule -n -i /usr/share/oculus/selinux/oculus-action.cil \
     && authselect create-profile oculus -b local --symlink-meta --symlink-pam \
     && sed -i 's/^hosts:.*/hosts:      files myhostname malcontent {if "with-mdns4":mdns4_minimal [NOTFOUND=return]} resolve [!UNAVAIL=return] dns/' /etc/authselect/custom/oculus/nsswitch.conf \
     && authselect select custom/oculus with-silent-lastlog with-systemd-homed with-group-merging with-mdns4 --force \
@@ -326,6 +330,7 @@ RUN mkdir -p /etc/dconf/profile \
     && systemctl preset-all --preset-mode=enable-only \
     && systemctl --global preset-all --preset-mode=enable-only \
     && systemctl mask flatpak-add-fedora-repos.service \
+    && systemctl disable waydroid-container.service \
     && test -x /usr/libexec/oculus-home-grow && command -v pgrep btrfs \
     && systemctl cat systemd-homed-activate.service | grep -qx 'TimeoutStopSec=15min'
 
@@ -469,6 +474,17 @@ RUN test "$(systemctl is-enabled oculus-lightingd.service)" = enabled \
     && test ! -e /usr/lib/systemd/system/openrgb.service \
     && grep -qx 'User=oculus-rgb' /usr/lib/systemd/system/oculus-openrgb.service \
     && ! grep -q uaccess /usr/lib/udev/rules.d/60-openrgb.rules
+
+# Android apps (oculus-android): installed but opt-in. Fedora enables Waydroid's service on install; a machine that never
+# sets Android up must not run it. The device manager carries parental controls into Android.
+RUN rpm -q oculus-android waydroid waydroid-selinux >/dev/null \
+    && test "$(systemctl is-enabled waydroid-container.service 2>/dev/null || true)" != enabled \
+    && test -s /usr/share/oculus-android/dpc.apk \
+    && grep -q oculus_parental /usr/lib/waydroid/tools/actions/container_manager.py \
+    && grep -q nvidia_venus_socket /usr/lib/waydroid/tools/helpers/lxc.py \
+    && test -s /usr/share/oculus-app-services/units.d/oculus-android.ini \
+    && semodule -l | grep -qx oculus-android \
+    && semodule -l | grep -qx oculus-action
 
 # Audio sharing between your own devices (oculus-audio-network): off until turned on in Sound settings, only on the tailnet.
 RUN rpm -q oculus-audio-network >/dev/null \

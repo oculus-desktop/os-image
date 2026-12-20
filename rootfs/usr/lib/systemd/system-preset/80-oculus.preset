@@ -26,6 +26,8 @@ enable oculus-familyd.service
 # Services that Flatpaks ship (oculus-app-services): watches for installs, and runs what was left for the next boot
 enable oculus-app-servicesd.service
 enable oculus-app-services-boot.service
+# Android apps are opt-in: the Android Apps app's setup enables this (oculus-android)
+disable waydroid-container.service
 # RGB lighting (oculus-lighting); it starts the OpenRGB server itself
 enable oculus-lightingd.service
 enable oculus-bootc-status.timer
