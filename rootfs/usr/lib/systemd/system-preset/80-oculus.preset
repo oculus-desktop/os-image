@@ -23,6 +23,9 @@ enable malcontent-webd-update.service
 enable malcontent-webd-update.timer
 # Parental controls across devices; does nothing on the network until a parent is invited
 enable oculus-familyd.service
+# Services that Flatpaks ship (oculus-app-services): watches for installs, and runs what was left for the next boot
+enable oculus-app-servicesd.service
+enable oculus-app-services-boot.service
 # RGB lighting (oculus-lighting); it starts the OpenRGB server itself
 enable oculus-lightingd.service
 enable oculus-bootc-status.timer
