@@ -36,7 +36,7 @@ RUN --mount=type=bind,source=nvidia,target=/nvidia \
 # What the Oculus RPMs pull in from Fedora: install them in a throwaway stage and record the packages that were not
 # already there. The Fedora packages tier 1 lists explicitly are installed here too, so dnf makes the same dependency
 # choices as in tier 1 (e.g. tuned-ppd, not power-profiles-daemon, for ppd-service). Tier 1 installs that list, so the final image's `dnf install oculus-*` only has Oculus RPMs left to
-# fetch (libghostty-* are Oculus-built too, so they are filtered out like oculus-*). Only the package NAMES leave this stage, so Oculus RPM changes do not invalidate tier 1.
+# fetch (libghostty-* and git-credential-manager are Oculus-built too, so they are filtered out like oculus-*). Only the package NAMES leave this stage, so Oculus RPM changes do not invalidate tier 1.
 FROM base AS closure-probe
 RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
     printf '[oculus-pantheon]\nname=Oculus Pantheon (build-time)\nbaseurl=file:///localrepo\nenabled=1\ngpgcheck=0\n' > /etc/yum.repos.d/oculus-pantheon.repo \
@@ -58,10 +58,10 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services \
-      oculus-shortcut-overlay oculus-feedback oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
+      oculus-shortcut-overlay oculus-feedback oculus-keyring git-credential-manager oculus-release oculus-backgrounds oculus-plymouth-theme \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; [ $rc -eq 0 ] || exit $rc \
     && rpm -qa --qf '%{NAME}\n' | sort -u > /after.txt \
-    && comm -13 /before.txt /after.txt | grep -vE '^(oculus-|libghostty-|gpg-pubkey)' > /closure.txt \
+    && comm -13 /before.txt /after.txt | grep -vE '^(oculus-|libghostty-|git-credential-manager$|gpg-pubkey)' > /closure.txt \
     && test -s /closure.txt
 
 # ---------------------------------------------------------------------------
@@ -161,14 +161,14 @@ RUN dnf -y install qemu-system-x86 qemu-ui-dbus qemu-img edk2-ovmf virtiofsd swt
     && dnf clean all
 
 # Developer tooling (see docs/adr/0010-developer-platform.md). git + helpers: git-credential-oo7 is the Secret Service
-# credential helper, git-credential-azure signs in to Azure Repos through the browser (it generates tokens, oo7 stores them),
+# credential helper (Git Credential Manager, for Azure Repos, comes with the Oculus RPMs below),
 # delta/difftastic are the pager and structural diff (rootfs/etc/gitconfig). gcr provides
 # gcr-ssh-agent (SSH_AUTH_SOCK, passphrases kept in the oo7 keyring). mkcert + nss-tools back the local HTTPS CA
 # (oculus-mkcert-ca.service); podman-docker/podman-compose give the docker CLI and compose on rootless podman
 # (user podman.socket + DOCKER_HOST exported by oculus-session-env.service). The rest are everyday CLI tools, FIDO/smartcard
 # support for hardware SSH keys, and adb. mise itself comes from its COPR in the Oculus layer below.
 RUN dnf -y install \
-      git git-lfs gh git-delta difftastic git-credential-oo7 git-credential-azure openssh-clients gcr libsecret \
+      git git-lfs gh git-delta difftastic git-credential-oo7 openssh-clients gcr libsecret \
       mkcert nss-tools podman-docker podman-compose \
       ripgrep fd-find bat eza fzf zoxide tmux direnv yq btop just \
       libfido2 pcsc-lite pcsc-lite-ccid yubikey-manager android-tools \
@@ -244,7 +244,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services \
-      oculus-shortcut-overlay oculus-feedback oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
+      oculus-shortcut-overlay oculus-feedback oculus-keyring git-credential-manager oculus-release oculus-backgrounds oculus-plymouth-theme \
     && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'flatpak*' xdg-dbus-proxy 'glib2*' 'waydroid*' desktop-file-utils \
     && rpm -q --qf '%{RELEASE}' gnome-remote-desktop | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' malcontent-libs | grep -q '\.oculus' \
@@ -421,7 +421,7 @@ RUN test -s /usr/share/oculus/keys/oculus-os.pub && test -s /usr/share/oculus/ke
 
 # Developer platform: the tools and units the docs promise must exist (see docs/adr/0010-developer-platform.md).
 RUN mise --version >/dev/null \
-    && rpm -q git gh git-lfs git-delta difftastic git-credential-azure mkcert nss-tools podman-docker podman-compose gcr >/dev/null \
+    && rpm -q git gh git-lfs git-delta difftastic git-credential-manager mkcert nss-tools podman-docker podman-compose gcr >/dev/null \
     && test -x /usr/libexec/oculus-session-env \
     && test -e /usr/lib/systemd/user/gcr-ssh-agent.socket \
     && test -e /usr/lib/systemd/user/podman.socket \

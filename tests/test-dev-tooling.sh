@@ -7,7 +7,7 @@ cf="$here/../Containerfile"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # Packages named in the Containerfile
-for p in git git-lfs gh git-delta difftastic git-credential-oo7 git-credential-azure gcr mkcert nss-tools podman-docker podman-compose mise \
+for p in git git-lfs gh git-delta difftastic git-credential-oo7 git-credential-manager gcr mkcert nss-tools podman-docker podman-compose mise \
          ripgrep fd-find bat eza fzf zoxide tmux direnv yq btop just libfido2 pcsc-lite yubikey-manager android-tools awscli2 azure-cli; do
     grep -qE "(^|[[:space:]])$p([[:space:]\\]|$)" "$cf" || fail "$p is not installed by the Containerfile"
 done
@@ -100,26 +100,41 @@ for _ in 1 2; do HOME=$signers_home GIT_CONFIG_GLOBAL="$signers_home/gitconfig" 
 grep -q '^dev@example.com ssh-ed25519 ' "$signers_home/.ssh/allowed_signers" || fail "oculus-dev signers entry format"
 [ "$(HOME=$signers_home GIT_CONFIG_GLOBAL="$signers_home/gitconfig" git config --global gpg.ssh.allowedSignersFile)" = "$signers_home/.ssh/allowed_signers" ] || fail "oculus-dev signers must set gpg.ssh.allowedSignersFile"
 rm -rf "$signers_home"
-# Azure Repos: the system gitconfig lists the storage helper before azure, which is scoped to dev.azure.com
-sys_helpers=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM="$root/etc/gitconfig" git config --system --get-regexp '^credential\..*helper$' | awk '{print $1 "=" $2}')
-[ "$(printf '%s\n' "$sys_helpers" | head -1)" = "credential.helper=oo7" ] || fail "the first credential helper must be oo7 (got: $sys_helpers)"
-printf '%s\n' "$sys_helpers" | grep -qx 'credential.https://dev.azure.com.helper=azure' || fail "gitconfig must use the azure helper for dev.azure.com"
-! printf '%s\n' "$sys_helpers" | grep -qx 'credential.helper=azure' || fail "the azure helper must be scoped to dev.azure.com, not global"
-# oculus-dev azure: one rewrite per organization, a changed account replaces the old one, the login is stored (stub helpers)
+# Azure Repos: oo7 for everything, Git Credential Manager alone for dev.azure.com, told the organization by the path
+sys() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM="$root/etc/gitconfig" git config --system "$@"; }
+[ "$(sys --get-all credential.helper)" = oo7 ] || fail "the general credential helper must be oo7"
+[ "$(sys --get-all credential.https://dev.azure.com.helper | paste -sd,)" = ",manager" ] || fail "dev.azure.com must reset the helpers and use manager"
+[ "$(sys --get credential.https://dev.azure.com.useHttpPath)" = true ] || fail "dev.azure.com needs useHttpPath"
+[ "$(sys --get credential.credentialStore)" = secretservice ] || fail "GCM must use the Secret Service"
+# oculus-dev azure: binds the account, signs in, and replaces the URL rewrites of earlier releases (stub GCM and helper)
 az_home=$(mktemp -d); mkdir -p "$az_home/bin"
-printf '#!/bin/sh\nexit 0\n' > "$az_home/bin/git-credential-azure"; chmod +x "$az_home/bin/git-credential-azure"
+cat > "$az_home/bin/git-credential-manager" <<'STUB'
+#!/bin/sh
+case "$1 $2" in
+    "azure-repos bind") git config --global "credential.azrepos:org/$3.username" "$4" ;;
+    "azure-repos list") git config --global --get-regexp '^credential\.azrepos' ;;
+esac
+STUB
+chmod +x "$az_home/bin/git-credential-manager"
 cat > "$az_home/gitconfig" <<'AZCFG'
 [credential]
-	helper = "!f() { test \"$1\" = get && printf 'password=tok\\n'; test \"$1\" = store && cat >> $HOME/stored; }; f"
+	helper = "!f() { test \"$1\" = get && printf 'username=u\\npassword=tok\\n'; test \"$1\" = store && cat >> $HOME/stored; }; f"
+	useHttpPath = true
+[url "https://old%40contoso.com@dev.azure.com/contoso/"]
+	insteadOf = https://dev.azure.com/contoso/
+[url "https://fabrikam@dev.azure.com/fabrikam/"]
+	insteadOf = https://dev.azure.com/fabrikam/
+[url "git@example.com:"]
+	insteadOf = https://example.com/
 AZCFG
 azdev() { PATH="$az_home/bin:$PATH" HOME="$az_home" GIT_CONFIG_GLOBAL="$az_home/gitconfig" GIT_CONFIG_SYSTEM=/dev/null bash "$root/usr/bin/oculus-dev" "$@"; }
-azdev azure contoso alice@contoso.com >/dev/null || fail "oculus-dev azure <org> <account>"
-azdev azure fabrikam >/dev/null || fail "oculus-dev azure <org>"
-azdev azure contoso bob@example.com >/dev/null || fail "oculus-dev azure must accept a changed account"
-[ "$(azdev azure | tr -s ' ' | sort | tr '\n' '|')" = "contoso bob@example.com|fabrikam fabrikam|" ] || fail "oculus-dev azure list: $(azdev azure)"
-grep -q 'insteadOf = https://dev.azure.com/fabrikam/' "$az_home/gitconfig" || fail "oculus-dev azure must write a rewrite per organization"
-! grep -q 'alice' "$az_home/gitconfig" || fail "oculus-dev azure must replace the old account for an organization"
-grep -q '^username=bob@example.com$' "$az_home/stored" || fail "oculus-dev azure must store the credential under the account"
+azdev azure contoso >/dev/null || fail "oculus-dev azure <org>"
+grep -q 'username = old@contoso.com' "$az_home/gitconfig" || fail "oculus-dev azure must keep the account of an old rewrite"
+azdev azure fabrikam bob@example.com >/dev/null || fail "oculus-dev azure <org> <account>"
+! grep -q '@dev.azure.com' "$az_home/gitconfig" || fail "oculus-dev azure must remove the old rewrites"
+grep -q 'insteadOf = https://example.com/' "$az_home/gitconfig" || fail "oculus-dev azure must leave other rewrites alone"
+azdev azure | grep -q 'org/fabrikam.username bob@example.com' || fail "oculus-dev azure list: $(azdev azure)"
+grep -q '^path=fabrikam$' "$az_home/stored" || fail "oculus-dev azure must sign in to the organization"
 ! azdev azure 'bad org' >/dev/null 2>&1 || fail "oculus-dev azure must reject odd organization names"
 ! azdev azure contoso 'not-an-email' >/dev/null 2>&1 || fail "oculus-dev azure must reject a non-email account"
 rm -rf "$az_home"

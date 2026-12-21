@@ -3,10 +3,15 @@
 [credential]
 	# Secret Service (oo7) instead of plain-text storage
 	helper = oo7
-# Azure Repos: browser sign-in once, token kept by the oo7 helper above (helpers run in order, so oo7 must come first).
-# Different organizations or accounts: `oculus-dev azure <org> [account]`.
+	# where Git Credential Manager keeps its tokens: also the Secret Service
+	credentialStore = secretservice
+# Azure Repos: Git Credential Manager signs in to each organization's own tenant and refreshes tokens silently. The empty
+# helper drops oo7 above for this host: GCM stores what it needs itself. It needs the organization from the URL's path.
+# A particular account for an organization: `oculus-dev azure <org> <account>`.
 [credential "https://dev.azure.com"]
-	helper = azure
+	helper =
+	helper = manager
+	useHttpPath = true
 [core]
 	pager = delta
 [interactive]
