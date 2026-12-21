@@ -114,6 +114,24 @@ deployments sha256:four sha256:four
 installed org.gnome.FileRoller || fail "the old app is kept"
 ! grep -q Removing "$OCULUS_APP_SYNC_STATUS" || fail "nothing is said to be removed: $(cat "$OCULUS_APP_SYNC_STATUS")"
 
+# bytes arriving move the bar only when Flatpak has gone quiet, so the bar doesn't race past what it reports
+python3 -I -B - "$script" <<'PY' || fail "the byte count and Flatpak's reports"
+import sys, time, itertools, importlib.util, importlib.machinery
+loader = importlib.machinery.SourceFileLoader("sync", sys.argv[1])
+module = importlib.util.module_from_spec(importlib.util.spec_from_loader("sync", loader))
+loader.exec_module(module)
+count = itertools.count(0, 10_000_000)
+module.received = lambda: next(count)
+progress = module.Progress()
+progress.share, progress.heard = (0.0, 1.0, 100_000_000, 0), time.monotonic()
+time.sleep(5)
+assert progress.fraction == 0.0, progress.fraction
+progress.heard -= 60
+time.sleep(5)
+assert progress.fraction > 0.0, progress.fraction
+progress.done()
+PY
+
 # the gate: shows what the worker says, and leaves when it is done
 cat > "$work/plymouth" <<PL
 #!/bin/sh

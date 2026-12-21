@@ -42,6 +42,8 @@ PLYMOUTH = os.environ.get("OCULUS_APP_SYNC_PLYMOUTH", "plymouth")
 
 STALL = int(os.environ.get("OCULUS_APP_SYNC_STALL", "60"))
 LIMIT = int(os.environ.get("OCULUS_APP_SYNC_LIMIT", "900"))
+# How long Flatpak must have said nothing new before the bytes arriving are counted instead
+QUIET = 10
 
 
 def log(message):
@@ -109,6 +111,7 @@ class Progress:
         self.over = False
         # Set by the running operation: its share of the whole, its size, and what had arrived when it began
         self.share = None
+        self.heard = self.activity
         threading.Thread(target=self.watch, daemon=True).start()
 
     def write(self, state="working"):
@@ -130,7 +133,8 @@ class Progress:
                 self.write()
 
     def watch(self):
-        """Flatpak says nothing while it fetches extra data (Claude's app comes that way): count what arrives."""
+        """Flatpak says nothing while it fetches extra data (Claude's app comes that way): count what arrives. Only
+        then: the network runs well ahead of what Flatpak reports, and the bar would race past the line under it."""
         last = received()
         while not self.over:
             time.sleep(2)
@@ -138,7 +142,7 @@ class Progress:
             if now - last > 100000:
                 with self.lock:
                     self.activity = time.monotonic()
-                    if self.share and not self.over:
+                    if self.share and not self.over and self.activity - self.heard > QUIET:
                         start, width, size, base = self.share
                         arrived = start + width * min((now - base) / size, 0.95)
                         self.fraction = max(self.fraction, min(arrived, 1.0))
@@ -248,9 +252,13 @@ def transfer(flatpak, installs, updates, progress, deploy=True, start=0.0):
         width = (1.0 - start) / counts["total"]
         done = counts["done"]
         progress.share = (start + done * width, size * width, size, received())
+        progress.heard = time.monotonic()
+        furthest = [0.0]
         which = "%s (%d of %d)" % (app_name(ref), counts["number"], counts["all"])
 
         def report(share):
+            if share > furthest[0]:
+                furthest[0], progress.heard = share, time.monotonic()
             line = "Downloading %s, %s of %s" % (which, megabytes(done + size * share), megabytes(counts["total"]))
             if share >= 1.0 and deploy:
                 line = "Installing " + which
