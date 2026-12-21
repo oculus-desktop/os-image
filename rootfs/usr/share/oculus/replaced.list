@@ -1,0 +1,4 @@
+# Default apps Oculus has dropped, each followed by its successor. The old one is uninstalled once the successor is
+# there, if it was installed from the oculus remote. Data only: a running system also reads this from a staged image.
+org.gnome.FileRoller com.oculusdesktop.archives
+org.gnome.font-viewer com.oculusdesktop.fonts

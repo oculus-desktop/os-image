@@ -1,0 +1,17 @@
+[Unit]
+Description=Bring the apps up to the OS image that is starting
+ConditionPathExists=/run/ostree-booted
+ConditionPathExists=/usr/share/oculus/preinstall.list
+Wants=NetworkManager.service
+After=NetworkManager.service
+
+[Service]
+# Not oneshot: boot goes on, and only the gate holds the login
+Type=exec
+# OCI remotes authenticate through a session bus
+ExecStart=/usr/bin/dbus-run-session -- /usr/libexec/oculus-app-sync apply
+RuntimeDirectory=oculus-app-sync
+RuntimeDirectoryPreserve=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -57,7 +57,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
-      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services \
+      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services oculus-fontsd \
       oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; [ $rc -eq 0 ] || exit $rc \
     && rpm -qa --qf '%{NAME}\n' | sort -u > /after.txt \
@@ -243,7 +243,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
-      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services \
+      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services oculus-fontsd \
       oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
     && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'flatpak*' xdg-dbus-proxy 'glib2*' 'waydroid*' desktop-file-utils \
     && rpm -q --qf '%{RELEASE}' gnome-remote-desktop | grep -q '\.oculus' \
@@ -463,6 +463,20 @@ RUN for f in login su; do \
     && test "$(systemctl is-enabled oculus-familyd.service)" = enabled \
     && test "$(systemctl --global is-enabled oculus-family-agent.service)" = enabled \
     && test "$(systemctl --global is-enabled oculus-activityd.service)" = enabled
+
+# Fonts for everyone (oculus-fontsd). /usr/local is part of the read-only image, so its fonts folder is a link into
+# /var, which fontconfig and every Flatpak then read. ln -T fails the build if a package ever ships a real folder here.
+RUN mkdir -p /usr/local/share \
+    && { rmdir /usr/local/share/fonts 2>/dev/null || true; } \
+    && ln -sT /var/usrlocal/share/fonts /usr/local/share/fonts \
+    && test -x /usr/libexec/oculus-fontsd \
+    && test -s /usr/lib/tmpfiles.d/oculus-fonts.conf
+
+# Apps follow the OS image before anyone logs in (oculus-app-sync).
+RUN python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' /usr/libexec/oculus-app-sync \
+    && test -x /usr/libexec/oculus-app-sync && test -s /usr/share/oculus/replaced.list \
+    && command -v nm-online rpm-ostree plymouth >/dev/null \
+    && test "$(systemctl is-enabled oculus-app-sync.service oculus-app-sync-gate.service oculus-app-prefetch.path | sort -u)" = enabled
 
 # Services that Flatpaks ship (oculus-app-services)
 RUN test "$(systemctl is-enabled oculus-app-servicesd.service)" = enabled \

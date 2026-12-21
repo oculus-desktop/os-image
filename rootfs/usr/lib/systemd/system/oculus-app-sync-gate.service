@@ -1,0 +1,15 @@
+[Unit]
+Description=Hold the login while apps are brought up to date
+ConditionPathExists=/run/ostree-booted
+Wants=oculus-app-sync.service
+After=oculus-app-sync.service
+Before=plymouth-quit.service plymouth-quit-wait.service greetd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/oculus-app-sync gate
+# The gate has its own 15 minute limit; this is for a gate that is stuck
+TimeoutStartSec=16min
+
+[Install]
+WantedBy=multi-user.target

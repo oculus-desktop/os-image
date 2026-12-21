@@ -1,0 +1,16 @@
+[Unit]
+Description=Download the apps the staged OS update will want
+ConditionPathExists=/usr/share/oculus/preinstall.list
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=1h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/libexec/oculus-network-unmetered
+ExecStart=/usr/bin/dbus-run-session -- /usr/libexec/oculus-app-sync prefetch
+Nice=10
+IOSchedulingClass=idle
+Restart=on-failure
+RestartSec=10min

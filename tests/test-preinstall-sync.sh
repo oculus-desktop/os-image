@@ -20,4 +20,8 @@ if [ "$want" != "$have" ]; then
   diff <(echo "$have") <(echo "$want") | sed 's/^</  only in preinstall.list:/; s/^>/  only in apps.yml:        /' | grep -E '^ ' >&2 || true
   exit 1
 fi
+# an app that replaces another has to be one of the defaults, or the old one is never removed
+while read -r old new; do
+  grep -qx "$new" <<<"$have" || { echo "FAIL: replaced.list: $new (replacing $old) is not a default app" >&2; exit 1; }
+done < <(grep -vE '^\s*(#|$)' "$here/../rootfs/usr/share/oculus/replaced.list")
 echo "ok: $(echo "$have" | wc -l) default apps in sync"

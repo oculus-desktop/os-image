@@ -1,0 +1,438 @@
+#!/usr/bin/python3 -I
+"""Bring the system's apps up to the OS image that is starting, before anyone logs in.
+
+  prefetch  When an OS update is staged: download what the new image will want, without installing any of it.
+  apply     At the first start of a different image: install new default apps, remove replaced ones and update the
+            rest, from the downloads where possible. Says how far it is in /run/oculus-app-sync/status.json.
+  gate      Holds the login meanwhile and shows that on the boot splash. It only waits: apply is never stopped.
+
+Which image is which is told by its digest, so every new build counts, and so does going back to an older one. First
+boot is left to Initial Setup. Nobody is locked out: with no network and nothing downloaded the login comes straight
+away, a key press gets past a stalled download, and after 15 minutes it comes up whatever happens.
+"""
+
+import glob
+import importlib.machinery
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+
+import gi
+
+gi.require_version("Flatpak", "1.0")
+from gi.repository import Flatpak, GLib  # noqa: E402
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+_loader = importlib.machinery.SourceFileLoader("preinstall", os.path.join(HERE, "oculus-flatpak-preinstall"))
+preinstall = importlib.util.module_from_spec(importlib.util.spec_from_loader("preinstall", _loader))
+sys.dont_write_bytecode = True
+_loader.exec_module(preinstall)
+
+DIR = os.environ.get("OCULUS_APP_SYNC_DIR", "/var/lib/oculus/app-sync")
+STATUS = preinstall.SYNC_STATUS
+DEPLOY = os.environ.get("OCULUS_APP_SYNC_DEPLOY", "/ostree/deploy")
+# Tests replace these
+DEPLOYMENTS = os.environ.get("OCULUS_APP_SYNC_DEPLOYMENTS", "rpm-ostree status --json")
+ONLINE = os.environ.get("OCULUS_APP_SYNC_ONLINE", "nm-online -q -s -t 30 && nm-online -q -x")
+PLYMOUTH = os.environ.get("OCULUS_APP_SYNC_PLYMOUTH", "plymouth")
+
+STALL = int(os.environ.get("OCULUS_APP_SYNC_STALL", "60"))
+LIMIT = int(os.environ.get("OCULUS_APP_SYNC_LIMIT", "900"))
+
+
+def log(message):
+    print("oculus-app-sync: " + message, file=sys.stderr, flush=True)
+
+
+def deployment(which):
+    """The "booted" or "staged" deployment, or None."""
+    output = subprocess.run(DEPLOYMENTS, shell=True, check=True, capture_output=True, text=True).stdout
+    for entry in json.loads(output)["deployments"]:
+        if entry.get(which) and entry.get("container-image-reference-digest"):
+            return entry
+    return None
+
+
+def save(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w") as handle:
+        json.dump(data, handle)
+    os.chmod(path + ".new", 0o644)
+    os.replace(path + ".new", path)
+
+
+def load(path):
+    try:
+        with open(path) as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return None
+
+
+def app_name(ref):
+    """What to call a ref on the splash."""
+    kind, name = ref.split("/")[:2]
+    if kind != "app":
+        return "system components"
+    return name.split(".")[-1].replace("-", " ").replace("_", " ").title()
+
+
+def megabytes(count):
+    return "%d MB" % round(count / 1000000)
+
+
+def received():
+    total = 0
+    for path in glob.glob("/sys/class/net/*/statistics/rx_bytes"):
+        if "/lo/" in path:
+            continue
+        try:
+            with open(path) as handle:
+                total += int(handle.read())
+        except (OSError, ValueError):
+            pass
+    return total
+
+
+class Progress:
+    """The status file: one fraction over all the work, which never goes back, and a line saying what is happening."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.fraction = 0.0
+        self.message = "Checking for apps"
+        self.activity = time.monotonic()
+        self.over = False
+        # Set by the running operation: its share of the whole, its size, and what had arrived when it began
+        self.share = None
+        threading.Thread(target=self.watch, daemon=True).start()
+
+    def write(self, state="working"):
+        try:
+            save(STATUS, {"state": state, "fraction": round(self.fraction, 4), "message": self.message,
+                          "activity": self.activity})
+        except OSError as error:
+            log("could not write the status file: %s" % error)
+
+    def set(self, fraction=None, message=None):
+        with self.lock:
+            changed = False
+            if fraction is not None and min(fraction, 1.0) > self.fraction:
+                self.fraction, changed = min(fraction, 1.0), True
+            if message is not None and message != self.message:
+                self.message, changed = message, True
+            if changed:
+                self.activity = time.monotonic()
+                self.write()
+
+    def watch(self):
+        """Flatpak says nothing while it fetches extra data (Claude's app comes that way): count what arrives."""
+        last = received()
+        while not self.over:
+            time.sleep(2)
+            now = received()
+            if now - last > 100000:
+                with self.lock:
+                    self.activity = time.monotonic()
+                    if self.share and not self.over:
+                        start, width, size, base = self.share
+                        arrived = start + width * min((now - base) / size, 0.95)
+                        self.fraction = max(self.fraction, min(arrived, 1.0))
+                    if not self.over:
+                        self.write()
+            last = now
+
+    def done(self):
+        with self.lock:
+            self.over = True
+            self.fraction = 1.0
+            self.write("done")
+
+
+def remote_refs(flatpak):
+    """What the remote offers for this machine: full ref -> RemoteRef."""
+    arch = Flatpak.get_default_arch()
+    return {ref.format_ref(): ref for ref in flatpak.list_remote_refs_sync(preinstall.REMOTE, None)
+            if ref.get_arch() == arch}
+
+
+def plan(flatpak, wanted):
+    """What a system should get: ({ref to install: size}, {ref to update: size})."""
+    published = remote_refs(flatpak)
+    apps = {}
+    for ref, remote in published.items():
+        if ref.startswith("app/"):
+            apps.setdefault(remote.get_name(), []).append(ref)
+
+    installed = preinstall.installed_apps(flatpak)
+    installs = {}
+    for app in wanted:
+        if app in installed or os.path.exists(os.path.join(preinstall.STATE, app)):
+            continue
+        if app not in apps:
+            log("%s is not published on the %s remote" % (app, preinstall.REMOTE))
+            continue
+        ref = sorted(apps[app], key=lambda candidate: published[candidate].get_branch())[-1]
+        installs[ref] = max(published[ref].get_download_size(), 1)
+
+    updates = {}
+    for ref in flatpak.list_installed_refs_for_update(None):
+        full = ref.format_ref()
+        remote = published.get(full)
+        updates[full] = max(remote.get_download_size(), 1) if remote else 1
+    return installs, updates
+
+
+def add(transaction, ref, install):
+    if install:
+        transaction.add_install(preinstall.REMOTE, ref, None)
+    else:
+        transaction.add_update(ref, None, None)
+
+
+def apply_downloaded(flatpak, pending, progress):
+    """Install what prefetch downloaded, without the network. One transaction each: one that was not downloaded after
+    all must not stop the others. True when all of it went in."""
+    jobs = [(ref, True) for ref in pending.get("installs", [])] + [(ref, False) for ref in pending.get("updates", [])]
+    installed = {ref.format_ref() for ref in flatpak.list_installed_refs(None)}
+    jobs = [(ref, install) for ref, install in jobs if (ref in installed) != install]
+    complete = True
+    for number, (ref, install) in enumerate(jobs):
+        progress.set(number / len(jobs), "Installing %s (%d of %d)" % (app_name(ref), number + 1, len(jobs)))
+        try:
+            transaction = Flatpak.Transaction.new_for_installation(flatpak, None)
+            transaction.set_no_pull(True)
+            add(transaction, ref, install)
+            transaction.run(None)
+        except GLib.Error as error:
+            log("could not install %s from the downloads: %s" % (ref, error.message))
+            complete = False
+    return complete
+
+
+def transfer(flatpak, installs, updates, progress, deploy=True, start=0.0):
+    """One transaction over the network for everything, dependencies included. True when all of it worked."""
+    transaction = Flatpak.Transaction.new_for_installation(flatpak, None)
+    if not deploy:
+        transaction.set_no_deploy(True)
+    for ref, install in [(ref, True) for ref in installs] + [(ref, False) for ref in updates]:
+        try:
+            add(transaction, ref, install)
+        except GLib.Error as error:
+            log("%s: %s" % (ref, error.message))
+    if transaction.is_empty():
+        return True
+
+    sizes = {}
+    counts = {"done": 0, "total": 1, "number": 0, "all": 0, "failed": False}
+    running = []
+
+    def on_ready(transaction):
+        for operation in transaction.get_operations():
+            sizes[operation.get_ref()] = max(operation.get_download_size(), 1)
+        counts["total"] = max(sum(sizes.values()), 1)
+        counts["all"] = len(sizes)
+        return True
+
+    def on_new_operation(_transaction, operation, flatpak_progress):
+        if running:
+            counts["done"] += sizes.get(running.pop(), 1)
+        ref = operation.get_ref()
+        running.append(ref)
+        counts["number"] += 1
+        size = sizes.get(ref, 1)
+        width = (1.0 - start) / counts["total"]
+        done = counts["done"]
+        progress.share = (start + done * width, size * width, size, received())
+        which = "%s (%d of %d)" % (app_name(ref), counts["number"], counts["all"])
+
+        def report(share):
+            line = "Downloading %s, %s of %s" % (which, megabytes(done + size * share), megabytes(counts["total"]))
+            if share >= 1.0 and deploy:
+                line = "Installing " + which
+            progress.set(start + (done + size * share) * width, line)
+
+        report(0.0)
+        flatpak_progress.set_update_frequency(500)
+        flatpak_progress.connect("changed", lambda p: report(p.get_progress() / 100.0))
+
+    def on_operation_error(_transaction, operation, error, _details):
+        log("could not install %s: %s" % (operation.get_ref(), error.message))
+        counts["failed"] = True
+        return True
+
+    transaction.connect("ready", on_ready)
+    transaction.connect("new-operation", on_new_operation)
+    transaction.connect("operation-error", on_operation_error)
+    transaction.run(None)
+    progress.share = None
+    return not counts["failed"]
+
+
+def remove(flatpak, progress):
+    # Only what will really go: the old one stays while its successor is missing
+    installed = preinstall.installed_apps(flatpak)
+    old = [app for app, successor in preinstall.replaced().items() if app in installed and successor in installed
+           and os.path.exists(os.path.join(preinstall.STATE, app))]
+    for app in old:
+        progress.set(message="Removing " + app_name("app/%s" % app))
+    return preinstall.remove_replaced(flatpak)
+
+
+def online():
+    return subprocess.run(ONLINE, shell=True).returncode == 0
+
+
+def apply():
+    booted = deployment("booted")
+    if booted is None:
+        return 0
+    digest = booted["container-image-reference-digest"]
+    stamp = os.path.join(DIR, "digest.json")
+    if load(stamp) == digest:
+        return 0
+    # Nothing has been installed yet: a first boot, which is Initial Setup's to show
+    if not os.path.isdir(preinstall.STATE) or not os.listdir(preinstall.STATE):
+        save(stamp, digest)
+        return 0
+
+    progress = Progress()
+    progress.write()
+    pending_path = os.path.join(DIR, "pending.json")
+    wanted = [words[0] for words in preinstall.read_list(preinstall.LIST)]
+    complete = False
+    try:
+        flatpak = preinstall.installation()
+        pending = load(pending_path)
+        if pending and pending.get("digest") == digest:
+            complete = apply_downloaded(flatpak, pending, progress)
+        if online():
+            # Whatever was published since the download, or not downloaded at all
+            try:
+                flatpak.drop_caches(None)
+                installs, updates = plan(flatpak, wanted)
+                complete = transfer(flatpak, installs, updates, progress, start=progress.fraction)
+            except GLib.Error as error:
+                # The remote can't be reached: what was downloaded ahead still counts, and is finished below
+                log(error.message)
+        installed = preinstall.installed_apps(flatpak)
+        for app in wanted:
+            if app in installed:
+                preinstall.mark(app)
+        complete = remove(flatpak, progress) and complete
+    except GLib.Error as error:
+        log(error.message)
+        complete = False
+    finally:
+        progress.done()
+
+    if not complete:
+        log("not finished; trying again at the next start")
+        return 1
+    save(stamp, digest)
+    if os.path.exists(pending_path):
+        os.remove(pending_path)
+    return 0
+
+
+def prefetch():
+    staged = deployment("staged")
+    if staged is None:
+        return 0
+    root = os.path.join(DEPLOY, staged["osname"], "deploy", "%s.%d" % (staged["checksum"], staged["serial"]))
+    listing = os.path.join(root, "usr/share/oculus/preinstall.list")
+    wanted = [words[0] for words in preinstall.read_list(listing)]
+
+    flatpak = preinstall.installation()
+    installs, updates = plan(flatpak, wanted)
+    pending = {"digest": staged["container-image-reference-digest"], "installs": sorted(installs),
+               "updates": sorted(updates)}
+    # Saved first: apply uses whatever arrived and fetches the rest
+    save(os.path.join(DIR, "pending.json"), pending)
+
+    class Quiet:
+        share = None
+
+        def set(self, fraction=None, message=None):
+            pass
+
+    return 0 if transfer(flatpak, installs, updates, Quiet(), deploy=False) else 1
+
+
+def plymouth(*arguments):
+    return subprocess.run([PLYMOUTH, *arguments]).returncode == 0
+
+
+def working():
+    state = subprocess.run(["systemctl", "is-active", "oculus-app-sync.service"], capture_output=True, text=True)
+    return state.stdout.strip() in ("active", "activating")
+
+
+def gate():
+    started = time.monotonic()
+    status = None
+    # The worker says within moments whether there is anything to do
+    while status is None and time.monotonic() - started < 15:
+        status = load(STATUS)
+        if status is None:
+            if time.monotonic() - started > 3 and not working():
+                return 0
+            time.sleep(0.2)
+    # With no splash there is nothing to show, and a blank screen must not be held
+    if not status or status.get("state") != "working" or not plymouth("--ping"):
+        return 0
+
+    plymouth("change-mode", "--updates")
+    shown = None
+    key = None
+    checked = time.monotonic()
+    try:
+        while time.monotonic() - started < LIMIT:
+            status = load(STATUS) or status
+            if status["state"] != "working":
+                break
+            now = time.monotonic()
+            # The splash draws its own percentage where the message goes, so the theme leaves it to this line
+            percent = int(status["fraction"] * 100)
+            line = "%s · %d%%" % (status["message"], percent)
+            if key is None and now - status["activity"] > STALL:
+                key = subprocess.Popen([PLYMOUTH, "watch-keystroke", "--keys=cC"], stdout=subprocess.DEVNULL)
+            if key is not None:
+                if key.poll() is not None:
+                    break
+                line += ". Press C to sign in now"
+            plymouth("system-update", "--progress=%d" % percent)
+            if line != shown:
+                if shown:
+                    plymouth("hide-message", "--text=" + shown)
+                plymouth("display-message", "--text=" + line)
+                shown = line
+            if now - checked > 5:
+                checked = now
+                # It died without saying so
+                if not working() and (load(STATUS) or {}).get("state") == "working":
+                    break
+            time.sleep(0.5)
+    finally:
+        if key is not None and key.poll() is None:
+            key.terminate()
+        if shown:
+            plymouth("hide-message", "--text=" + shown)
+        plymouth("change-mode", "--boot-up")
+    return 0
+
+
+def main(arguments):
+    modes = {"prefetch": prefetch, "apply": apply, "gate": gate}
+    if len(arguments) != 1 or arguments[0] not in modes:
+        print("usage: oculus-app-sync prefetch|apply|gate", file=sys.stderr)
+        return 2
+    return modes[arguments[0]]()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -25,7 +25,8 @@ app com.example.One; app com.example.Two
 flatpak remote-add --user --no-gpg-verify oculus "$work/repo"
 
 export OCULUS_PREINSTALL_INSTALLATION="$work/inst" OCULUS_PREINSTALL_LIST="$work/list" \
-    OCULUS_PREINSTALL_STATE="$work/state" OCULUS_PREINSTALL_STATUS="$work/run/status.json"
+    OCULUS_PREINSTALL_STATE="$work/state" OCULUS_PREINSTALL_STATUS="$work/run/status.json" \
+    OCULUS_REPLACED_LIST="$here/../rootfs/usr/share/oculus/replaced.list" OCULUS_APP_SYNC_STATUS="$work/sync.json"
 # not `flatpak info`: it aborts on these bare test apps (flatpak 1.18)
 installed() { flatpak list --user --all --columns=application | grep -qx "$1"; }
 status() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["state"], d["fraction"])' "$OCULUS_PREINSTALL_STATUS"; }
@@ -96,4 +97,8 @@ installed "$old" || fail "a copy from another remote must stay"
 printf 'com.example.Four\n' >> "$OCULUS_PREINSTALL_LIST"; mv "$work/repo" "$work/away"
 if "$script" 2>/dev/null; then fail "an unreachable remote must exit non-zero"; fi
 [ "$(status)" = "failed 0.0" ] || fail "status when offline: $(status)"
+# while oculus-app-sync works, this waits its turn
+mv "$work/away" "$work/repo"
+echo '{"state": "working"}' > "$OCULUS_APP_SYNC_STATUS"
+if "$script" 2>/dev/null; then fail "must wait for oculus-app-sync"; fi
 echo "ok"

@@ -1,0 +1,9 @@
+[Unit]
+Description=Download apps ahead when an OS update is staged
+ConditionPathExists=/run/ostree-booted
+
+[Path]
+PathChanged=/run/ostree/staged-deployment
+
+[Install]
+WantedBy=multi-user.target

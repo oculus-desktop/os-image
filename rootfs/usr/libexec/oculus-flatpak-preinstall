@@ -3,7 +3,8 @@
 
 The image ships no copy of the apps, so this downloads them on first boot, and later whatever a newer image adds to the
 list. A marker per app in /var/lib/oculus/preinstall records that it was handled, so removing an app sticks. An app
-Oculus has replaced (REPLACED) is uninstalled once, if it was installed from here.
+Oculus has replaced (replaced.list) is uninstalled once, if it was installed from here. While oculus-app-sync is bringing
+the apps up to a new OS image this waits its turn.
 
 Progress is written to /run/oculus-preinstall/status.json for Oculus Initial Setup to show:
     {"state": "waiting" | "installing" | "failed" | "done", "fraction": 0.0 to 1.0}
@@ -28,7 +29,8 @@ REMOTE = os.environ.get("OCULUS_REMOTE", "oculus")
 # Tests point this at a scratch installation
 INSTALLATION = os.environ.get("OCULUS_PREINSTALL_INSTALLATION")
 # Default apps Oculus has dropped, each with its successor
-REPLACED = {"org.gnome.FileRoller": "com.oculusdesktop.archives"}
+REPLACED_LIST = os.environ.get("OCULUS_REPLACED_LIST", "/usr/share/oculus/replaced.list")
+SYNC_STATUS = os.environ.get("OCULUS_APP_SYNC_STATUS", "/run/oculus-app-sync/status.json")
 
 
 def log(message):
@@ -51,6 +53,27 @@ def mark(app):
     open(os.path.join(STATE, app), "a").close()
 
 
+def read_list(path):
+    """The words of each line that is neither empty nor a comment."""
+    with open(path) as handle:
+        return [line.split() for line in handle if line.strip() and not line.lstrip().startswith("#")]
+
+
+def replaced(path=None):
+    try:
+        return {words[0]: words[1] for words in read_list(path or REPLACED_LIST) if len(words) > 1}
+    except FileNotFoundError:
+        return {}
+
+
+def syncing():
+    try:
+        with open(SYNC_STATUS) as handle:
+            return json.load(handle).get("state") == "working"
+    except (OSError, ValueError):
+        return False
+
+
 def installation():
     if INSTALLATION:
         return Flatpak.Installation.new_for_path(Gio.File.new_for_path(INSTALLATION), True, None)
@@ -71,7 +94,7 @@ def remove_replaced(flatpak):
     flatpak.drop_caches(None)
     refs = {ref.get_name(): ref for ref in flatpak.list_installed_refs_by_kind(Flatpak.RefKind.APP, None)}
     done = True
-    for old, new in REPLACED.items():
+    for old, new in replaced().items():
         marker = os.path.join(STATE, old)
         if not os.path.exists(marker):
             continue
@@ -148,8 +171,10 @@ def install(flatpak, apps):
 
 def main():
     os.makedirs(STATE, exist_ok=True)
-    with open(LIST) as handle:
-        wanted = [line.split()[0] for line in handle if line.strip() and not line.lstrip().startswith("#")]
+    if syncing():
+        log("waiting for oculus-app-sync")
+        return 1
+    wanted = [words[0] for words in read_list(LIST)]
     pending = [app for app in wanted if not os.path.exists(os.path.join(STATE, app))]
     if not pending:
         write_status("done", 1.0)

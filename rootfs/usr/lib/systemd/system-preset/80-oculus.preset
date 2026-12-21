@@ -36,6 +36,10 @@ enable oculus-home-space.timer
 enable oculus-appstream-refresh.service
 enable oculus-flatpak-signing.service
 enable oculus-flatpak-preinstall.service
+# Apps brought up to a new OS image before anyone logs in
+enable oculus-app-sync.service
+enable oculus-app-sync-gate.service
+enable oculus-app-prefetch.path
 enable oculus-flatpak-extensions.service
 enable oculus-flatpak-extensions.timer
 enable oculus-flatpak-extensions.path

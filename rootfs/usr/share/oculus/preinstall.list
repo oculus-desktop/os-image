@@ -7,6 +7,7 @@ com.oculusdesktop.calendar
 com.oculusdesktop.camera
 com.oculusdesktop.capnet-assist
 com.oculusdesktop.code
+com.oculusdesktop.fonts
 com.oculusdesktop.mail
 com.oculusdesktop.maps
 com.oculusdesktop.music
@@ -16,4 +17,3 @@ com.oculusdesktop.tasks
 com.oculusdesktop.videos
 org.gnome.Epiphany
 org.gnome.Papers
-org.gnome.font-viewer
