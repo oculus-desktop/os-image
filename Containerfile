@@ -245,9 +245,10 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services oculus-fontsd \
       oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
-    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'flatpak*' xdg-dbus-proxy 'glib2*' 'waydroid*' desktop-file-utils \
+    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'accountsservice*' 'flatpak*' xdg-dbus-proxy 'glib2*' 'waydroid*' desktop-file-utils \
     && rpm -q --qf '%{RELEASE}' gnome-remote-desktop | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' malcontent-libs | grep -q '\.oculus' \
+    && rpm -q --qf '%{RELEASE}' accountsservice | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' flatpak | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' xdg-dbus-proxy | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' waydroid | grep -q '\.oculus' \
@@ -265,6 +266,8 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
 # build fails if the repo does not have it yet. Waydroid comes in as a dependency of oculus-android and must be our build too:
 # only ours applies parental controls to Android apps. The same goes for malcontent (only ours blocks a listed site's
 # subdomains) and flatpak (only ours puts the website filter into every sandbox).
+# accountsservice is ours too (packages/specs/oculus-accountsservice): only ours lists systemd-homed users on a system with many
+# accounts and saves their screen time limits without hitting systemd-homed's rate limit. It follows Fedora's updates by itself.
 # ci/check-rebuilds.sh fails the build once Fedora has a newer version than any of our rebuilds, until packages catches up.
 
 # mise (polyglot toolchain manager, https://mise.jdx.dev) from its COPR. Installed here, not in tier 1, so the Fedora tier
