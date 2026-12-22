@@ -31,7 +31,7 @@ expect() { grep -q "$1" <<<"$2" || { echo "FAIL: expected '$1' in:"; echo "$2"; 
 printf 'one\ntwo\n' >"$tmp/closure"
 expect "rebuilding tier 1: no published tier 1" "$(run)"
 expect "tier 1 unchanged" "$(run)"
-sed -i 's/oculus-keyring oculus-release/oculus-keyring oculus-another oculus-release/' "$tmp/repo/Containerfile"
+sed -i 's/oculus-afterimage oculus-release/oculus-afterimage oculus-another oculus-release/' "$tmp/repo/Containerfile"
 grep -q oculus-another "$tmp/repo/Containerfile"
 expect "tier 1 unchanged" "$(run)"
 printf 'one\ntwo\nthree\n' >"$tmp/closure"
