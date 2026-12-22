@@ -1,0 +1,11 @@
+#%PAM-1.0
+# Oculus Desktop: PolicyKit authentication (polkit-agent-helper-1, run by the Pantheon polkit agent and by pkttyagent).
+# Fedora's stack is system-auth only. PIN sign-in (see oculus-desktop/oculus-keyring, ADR 0020): a PIN becomes the
+# password. This service is also reached by remote callers (pkttyagent over SSH) and while an RDP client is connected,
+# so the module is told local-only: it does nothing unless the caller is in a local graphical session with no remote
+# desktop client attached.
+auth       [success=ignore ignore=ignore default=die] pam_oculus_pin.so local-only
+auth       include      system-auth
+account    include      system-auth
+password   include      system-auth
+session    include      system-auth

@@ -21,5 +21,11 @@
 (filecon "/run/oculus-pin\.sock" socket (system_u object_r xdm_var_run_t ((s0) (s0))))
 (allow xdm_t unconfined_service_t (unix_stream_socket (connectto)))
 
+; PIN for PolicyKit prompts (polkit-1 PAM stack, pam_oculus_pin.so local-only): polkit-agent-helper-1 asks the same
+; socket, and looks for the compositor's remote-client marker in the user's runtime directory.
+(allow policykit_auth_t xdm_var_run_t (sock_file (getattr write)))
+(allow policykit_auth_t unconfined_service_t (unix_stream_socket (connectto)))
+(allow policykit_auth_t user_tmp_t (dir (getattr search)))
+
 ; Downloaded firmware the kernel reads (firmware_class.path), labelled like /usr/lib/firmware.
 (filecon "/var/lib/oculus/firmware(/.*)?" any (system_u object_r lib_t ((s0) (s0))))

@@ -2,6 +2,7 @@
 enable greetd.service
 # PIN sign-in at the login and lock screens
 enable oculus-pin.socket
+enable oculus-afterimage.socket
 enable systemd-homed.service
 # LUKS home folders to btrfs subvolumes, at the next sign-in (ADR 0028)
 enable oculus-home-migrate.socket

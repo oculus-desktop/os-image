@@ -2,6 +2,8 @@
 # Oculus Desktop: Pantheon on fedora-bootc.
 ARG FEDORA_VERSION=45
 ARG PANTHEON_REPO_IMAGE=ghcr.io/oculus-desktop/pantheon-repo:latest
+# 1: the RPMs and repodata must be signed with the packages key (ADR 0034). 0 only for a local test with an unsigned repo.
+ARG PANTHEON_REPO_GPGCHECK=1
 # NVIDIA_AKMODS: Universal Blue's prebuilt, ublue-signed NVIDIA kernel modules and matching userspace RPMs
 # (ghcr.io/ublue-os/akmods-nvidia-open). Easy Anti-Cheat accepts their signing key. The kernel and driver version
 # come from this image: the modules are built for exactly one stock Fedora kernel, and the image is pinned to it.
@@ -38,8 +40,11 @@ RUN --mount=type=bind,source=nvidia,target=/nvidia \
 # choices as in tier 1 (e.g. tuned-ppd, not power-profiles-daemon, for ppd-service). Tier 1 installs that list, so the final image's `dnf install oculus-*` only has Oculus RPMs left to
 # fetch (libghostty-* and git-credential-manager are Oculus-built too, so they are filtered out like oculus-*). Only the package NAMES leave this stage, so Oculus RPM changes do not invalidate tier 1.
 FROM base AS closure-probe
+ARG PANTHEON_REPO_GPGCHECK
 RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
-    printf '[oculus-pantheon]\nname=Oculus Pantheon (build-time)\nbaseurl=file:///localrepo\nenabled=1\ngpgcheck=0\n' > /etc/yum.repos.d/oculus-pantheon.repo \
+    --mount=type=bind,source=ci,target=/ci \
+    --mount=type=bind,source=rootfs/usr/share/oculus/keys,target=/oculus-keys \
+    PANTHEON_REPO_GPGCHECK=${PANTHEON_REPO_GPGCHECK} /ci/write-pantheon-repo.sh \
     && rpm -qa --qf '%{NAME}\n' | sort -u > /before.txt \
     && dnf -y install \
       tuned-ppd plymouth plymouth-plugin-two-step plymouth-scripts gnome-session gnome-settings-daemon \
@@ -58,7 +63,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services oculus-fontsd \
-      oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
+      oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; [ $rc -eq 0 ] || exit $rc \
     && rpm -qa --qf '%{NAME}\n' | sort -u > /after.txt \
     && comm -13 /before.txt /after.txt | grep -vE '^(oculus-|libghostty-|git-credential-manager$|gpg-pubkey)' > /closure.txt \
@@ -210,6 +215,7 @@ RUN sh /src/home-migrate/build.sh /out \
        -o /out/pam_oculus_home_migrate.so /src/pam_oculus_home_migrate.c -lpam
 
 FROM ${FEDORA_TIER}
+ARG PANTHEON_REPO_GPGCHECK
 
 ARG KERNEL_VERSION
 ARG NVIDIA_VERSION
@@ -228,7 +234,8 @@ LABEL org.opencontainers.image.title="Oculus Desktop" \
 # Their Fedora dependencies are already in tier 1, so this only installs Oculus RPMs.
 RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
     --mount=type=bind,source=ci,target=/ci \
-    printf '[oculus-pantheon]\nname=Oculus Pantheon (build-time)\nbaseurl=file:///localrepo\nenabled=1\ngpgcheck=0\n' > /etc/yum.repos.d/oculus-pantheon.repo \
+    --mount=type=bind,source=rootfs/usr/share/oculus/keys,target=/oculus-keys \
+    PANTHEON_REPO_GPGCHECK=${PANTHEON_REPO_GPGCHECK} /ci/write-pantheon-repo.sh \
     && dnf -y install \
       oculus-gala oculus-wingpanel oculus-dock oculus-greeter oculus-session-settings \
       oculus-settings-daemon oculus-settings oculus-applications-menu oculus-files oculus-terminal \
@@ -244,7 +251,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services oculus-fontsd \
-      oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-release oculus-backgrounds oculus-plymouth-theme \
+      oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
     && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'accountsservice*' 'flatpak*' xdg-dbus-proxy 'glib2*' 'waydroid*' desktop-file-utils \
     && rpm -q --qf '%{RELEASE}' gnome-remote-desktop | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' malcontent-libs | grep -q '\.oculus' \
@@ -320,6 +327,7 @@ RUN mkdir -p /etc/dconf/profile \
     && semodule -n -i /usr/share/oculus/selinux/oculus-home.cil \
     && semodule -n -i /usr/share/oculus/selinux/oculus-android.cil \
     && semodule -n -i /usr/share/oculus/selinux/oculus-action.cil \
+    && semodule -n -i /usr/share/oculus/selinux/oculus-afterimage.cil \
     && authselect create-profile oculus -b local --symlink-meta --symlink-pam \
     && sed -i 's/^hosts:.*/hosts:      files myhostname malcontent {if "with-mdns4":mdns4_minimal [NOTFOUND=return]} resolve [!UNAVAIL=return] dns/' /etc/authselect/custom/oculus/nsswitch.conf \
     && authselect select custom/oculus with-silent-lastlog with-systemd-homed with-group-merging with-mdns4 --force \
@@ -439,7 +447,11 @@ RUN crate="$(rpm -q --provides oculus-keyring | sed -n 's/^bundled(crate(oo7)) =
 
 # PIN sign-in: the module the greetd and lock screen PAM stacks name, and its service
 RUN test -x /usr/libexec/oculus-pin && test -e /usr/lib64/security/pam_oculus_pin.so \
-    && test "$(systemctl is-enabled oculus-pin.socket)" = enabled
+    && test "$(systemctl is-enabled oculus-pin.socket)" = enabled \
+    && grep -q 'pam_oculus_pin.so local-only' /etc/pam.d/polkit-1
+
+# Frame holder between the greeter and the session (ADR 0035)
+RUN test -x /usr/libexec/oculus-afterimage && test "$(systemctl is-enabled oculus-afterimage.socket)" = enabled
 
 # Tailscale: installed but opt-in (disabled), with the helper, polkit rule and firewalld zone the integration relies on.
 RUN rpm -q tailscale oculus-tailscale >/dev/null \
@@ -502,7 +514,8 @@ RUN rpm -q oculus-android waydroid waydroid-selinux >/dev/null \
     && grep -q nvidia_venus_socket /usr/lib/waydroid/tools/helpers/lxc.py \
     && test -s /usr/share/oculus-app-services/units.d/oculus-android.ini \
     && semodule -l | grep -qx oculus-android \
-    && semodule -l | grep -qx oculus-action
+    && semodule -l | grep -qx oculus-action \
+    && semodule -l | grep -qx oculus-afterimage
 
 # Audio sharing between your own devices (oculus-audio-network): off until turned on in Sound settings, only on the tailnet.
 RUN rpm -q oculus-audio-network >/dev/null \

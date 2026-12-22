@@ -16,6 +16,7 @@ oculus-contractor
 oculus-shortcut-overlay
 oculus-feedback
 oculus-keyring
+oculus-afterimage
 oculus-icons
 oculus-stylesheet
 oculus-sound-theme
