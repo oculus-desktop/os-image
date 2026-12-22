@@ -81,3 +81,8 @@ steam-devices
 oculus-tailscale
 tailscale
 oculus-android
+oculus-panel-dictation
+myna
+myna-server
+myna-server-whisper
+myna-server-openvino

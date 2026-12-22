@@ -24,13 +24,14 @@ done
 # nvidia-kmod-common requires nvidia-driver-selinux (the SELinux policy for the driver), which Universal Blue's image
 # does not carry. We build it ourselves from negativo17's spec (packages: specs/oculus-nvidia-driver-selinux), so no
 # build depends on negativo17.org. The Containerfile has written the Oculus package repo (/etc/yum.repos.d/oculus-pantheon.repo,
-# signature checks on); only that one package (it has its own version, not the driver version) is allowed from it here,
-# and the repo file is removed again.
+# signature checks on); only that package (it has its own version, not the driver version) and libcublas (loaded by
+# CTranslate2 when dictation first uses the GPU; Fedora has no CUDA libraries, ours is built from negativo17's spec) are
+# allowed from it here, and the repo file is removed again.
 repo=/etc/yum.repos.d/oculus-pantheon.repo
 [ -f "$repo" ] || { echo "nvidia: $repo is missing (the Containerfile writes it)" >&2; exit 1; }
-echo 'includepkgs=nvidia-driver-selinux' >> "$repo"
+echo 'includepkgs=nvidia-driver-selinux,libcublas' >> "$repo"
 trap 'rm -f /etc/yum.repos.d/oculus-pantheon.repo' EXIT
-dnf -y install --setopt=install_weak_deps=False "$kmod" "${pkgs[@]}" nvidia-driver-selinux libva-nvidia-driver
+dnf -y install --setopt=install_weak_deps=False "$kmod" "${pkgs[@]}" nvidia-driver-selinux libva-nvidia-driver libcublas
 rm -f "$repo"; trap - EXIT
 dnf clean all
 

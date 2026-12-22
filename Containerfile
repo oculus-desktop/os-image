@@ -38,7 +38,7 @@ RUN --mount=type=bind,source=nvidia,target=/nvidia \
 # What the Oculus RPMs pull in from Fedora: install them in a throwaway stage and record the packages that were not
 # already there. The Fedora packages tier 1 lists explicitly are installed here too, so dnf makes the same dependency
 # choices as in tier 1 (e.g. tuned-ppd, not power-profiles-daemon, for ppd-service). Tier 1 installs that list, so the final image's `dnf install oculus-*` only has Oculus RPMs left to
-# fetch (libghostty-* and git-credential-manager are Oculus-built too, so they are filtered out like oculus-*). Only the package NAMES leave this stage, so Oculus RPM changes do not invalidate tier 1.
+# fetch (libghostty-* and git-credential-manager are Oculus-built too, so they are filtered out like oculus-*, and so are the Myna speech packages Fedora does not ship). Only the package NAMES leave this stage, so Oculus RPM changes do not invalidate tier 1.
 FROM base AS closure-probe
 ARG PANTHEON_REPO_GPGCHECK
 RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
@@ -54,7 +54,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-stylesheet oculus-icons oculus-sound-theme oculus-wallpapers oculus-default-settings \
       oculus-pantheon-agent-polkit oculus-portals oculus-notifications oculus-quick-settings \
       oculus-onboarding oculus-initial-setup oculus-pantheon-wayland oculus-granite oculus-panel-bluetooth \
-      oculus-panel-datetime oculus-panel-keyboard oculus-panel-network oculus-panel-nightlight \
+      oculus-panel-datetime oculus-panel-dictation oculus-panel-keyboard oculus-panel-network oculus-panel-nightlight \
       oculus-panel-notifications oculus-panel-power oculus-panel-sni oculus-panel-sound \
       oculus-settings-desktop oculus-settings-display oculus-settings-network oculus-settings-sound \
       oculus-settings-system oculus-settings-useraccounts oculus-settings-power oculus-settings-keyboard \
@@ -64,9 +64,10 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services oculus-fontsd \
       oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
+      myna myna-server myna-server-whisper myna-server-openvino \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; [ $rc -eq 0 ] || exit $rc \
     && rpm -qa --qf '%{NAME}\n' | sort -u > /after.txt \
-    && comm -13 /before.txt /after.txt | grep -vE '^(oculus-|libghostty-|git-credential-manager$|gpg-pubkey)' > /closure.txt \
+    && comm -13 /before.txt /after.txt | grep -vE '^(oculus-|libghostty-|git-credential-manager$|gpg-pubkey|myna|ctranslate2|python3-(ctranslate2|faster-whisper|av|openvino-genai)$|openvino-(genai|tokenizers))' > /closure.txt \
     && test -s /closure.txt
 
 # ---------------------------------------------------------------------------
@@ -251,7 +252,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-stylesheet oculus-icons oculus-sound-theme oculus-wallpapers oculus-default-settings \
       oculus-pantheon-agent-polkit oculus-portals oculus-notifications oculus-quick-settings \
       oculus-onboarding oculus-initial-setup oculus-pantheon-wayland oculus-granite oculus-panel-bluetooth \
-      oculus-panel-datetime oculus-panel-keyboard oculus-panel-network oculus-panel-nightlight \
+      oculus-panel-datetime oculus-panel-dictation oculus-panel-keyboard oculus-panel-network oculus-panel-nightlight \
       oculus-panel-notifications oculus-panel-power oculus-panel-sni oculus-panel-sound \
       oculus-settings-desktop oculus-settings-display oculus-settings-network oculus-settings-sound \
       oculus-settings-system oculus-settings-useraccounts oculus-settings-power oculus-settings-keyboard \
@@ -261,6 +262,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services oculus-fontsd \
       oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
+      myna myna-server myna-server-whisper myna-server-openvino \
     && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'accountsservice*' 'flatpak*' xdg-dbus-proxy 'glib2*' 'waydroid*' desktop-file-utils \
     && rpm -q --qf '%{RELEASE}' gnome-remote-desktop | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' malcontent-libs | grep -q '\.oculus' \
@@ -423,7 +425,7 @@ RUN kver="$(cd /usr/lib/modules && echo *)" \
     && { [ -z "${KERNEL_VERSION}" ] || test "$kver" = "${KERNEL_VERSION}"; } \
     && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -Eq 'nvidia-drm\.ko' \
     && modinfo -k "$kver" -F signer nvidia | grep -qx 'ublue kernel' \
-    && rpm -q nvidia-driver >/dev/null
+    && rpm -q nvidia-driver libcublas >/dev/null
 
 # Every package built from the kernel source RPM (kernel-tools, python3-perf, ...) must be on the image kernel's
 # version (sync-kernel-pkgs.sh above); this catches anything installed after it.
