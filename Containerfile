@@ -76,6 +76,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
 # overlays and config OUT of this tier.
 # ---------------------------------------------------------------------------
 FROM base AS fedora-tier
+ARG PANTHEON_REPO_GPGCHECK
 LABEL org.opencontainers.image.source="https://github.com/oculus-desktop/os-image"
 
 # The base image lags Fedora's updates, and `dnf install` only upgrades what it needs: upgrade the rest, or
@@ -182,12 +183,16 @@ RUN dnf -y install \
 
 # ---------------------------------------------------------------------------
 # 3b. NVIDIA graphics: Universal Blue's signed open kernel modules plus the matching userspace driver stack from
-#     the same akmods image (no NVIDIA or negativo17 repo needed). On machines without an NVIDIA GPU nothing
+#     the same akmods image (no NVIDIA or negativo17 repo needed; the SELinux policy comes from our own repo). On machines without an NVIDIA GPU nothing
 #     loads these modules (they autoload by PCI alias only).
 # ---------------------------------------------------------------------------
 RUN --mount=type=bind,source=nvidia,target=/nvidia \
     --mount=type=bind,from=nvidia-out,source=/rpms,target=/nvidia-out \
-    /nvidia/install-userspace.sh /nvidia-out
+    --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
+    --mount=type=bind,source=ci,target=/ci \
+    --mount=type=bind,source=rootfs/usr/share/oculus/keys,target=/oculus-keys \
+    PANTHEON_REPO_GPGCHECK=${PANTHEON_REPO_GPGCHECK} /ci/write-pantheon-repo.sh \
+    && /nvidia/install-userspace.sh /nvidia-out
 
 # ---------------------------------------------------------------------------
 # 3c. Gaming hardware modules (Xbox pads and wireless adapter, Razer keyboards and mice, virtual camera), prebuilt

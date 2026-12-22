@@ -1,6 +1,6 @@
 #!/bin/bash
 # Final-image step: install Universal Blue's prebuilt, ublue-signed NVIDIA kernel modules and the matching
-# userspace driver stack, all from the akmods-nvidia-open image (no NVIDIA or negativo17 repo needed).
+# userspace driver stack, all from the akmods-nvidia-open image (no NVIDIA or negativo17 repo needed; the one extra package comes from our own repo).
 # Usage: install-userspace.sh /path/to/akmods/rpms     (the image's /rpms)
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
@@ -22,21 +22,16 @@ for n in nvidia-driver nvidia-driver-libs nvidia-driver-common nvidia-driver-cud
     pkgs+=("$f")
 done
 # nvidia-kmod-common requires nvidia-driver-selinux (the SELinux policy for the driver), which Universal Blue's image
-# does not carry; ublue takes it from negativo17, the same source as the userspace RPMs. Only that one package (it has its own version,
-# not the driver version) is allowed from the repo, and the repo file is removed again.
-cat > /etc/yum.repos.d/oculus-negativo17-nvidia-build.repo <<REPO
-[oculus-negativo17-nvidia]
-name=negativo17 - Nvidia (build-time, SELinux policy only)
-baseurl=https://negativo17.org/repos/nvidia/fedora-\$releasever/\$basearch/
-enabled=1
-gpgcheck=1
-gpgkey=https://negativo17.org/repos/RPM-GPG-KEY-slaanesh
-repo_gpgcheck=0
-includepkgs=nvidia-driver-selinux
-REPO
-trap 'rm -f /etc/yum.repos.d/oculus-negativo17-nvidia-build.repo' EXIT
+# does not carry. We build it ourselves from negativo17's spec (packages: specs/oculus-nvidia-driver-selinux), so no
+# build depends on negativo17.org. The Containerfile has written the Oculus package repo (/etc/yum.repos.d/oculus-pantheon.repo,
+# signature checks on); only that one package (it has its own version, not the driver version) is allowed from it here,
+# and the repo file is removed again.
+repo=/etc/yum.repos.d/oculus-pantheon.repo
+[ -f "$repo" ] || { echo "nvidia: $repo is missing (the Containerfile writes it)" >&2; exit 1; }
+echo 'includepkgs=nvidia-driver-selinux' >> "$repo"
+trap 'rm -f /etc/yum.repos.d/oculus-pantheon.repo' EXIT
 dnf -y install --setopt=install_weak_deps=False "$kmod" "${pkgs[@]}" nvidia-driver-selinux libva-nvidia-driver
-rm -f /etc/yum.repos.d/oculus-negativo17-nvidia-build.repo; trap - EXIT
+rm -f "$repo"; trap - EXIT
 dnf clean all
 
 depmod -a "$kver"
