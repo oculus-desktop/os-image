@@ -99,6 +99,17 @@ printf '[Application]\nruntime=com.oculusdesktop.Platform/x86_64/27.0\n' > "$lut
 reset; "$script" 2>/dev/null || fail "Oculus Lutris run"
 grep -q nvidia32=1 "$OCULUS_PREINSTALL_STATE/gpu-extensions.sig" || fail "Oculus Lutris wants the 32-bit NVIDIA libraries"
 reset; "$script" 2>/dev/null; [ ! -s "$MOCK_CALLS" ] || fail "32-bit signature stored: $(cat "$MOCK_CALLS")"
+# The Epic Games Launcher counts too (alone: neither Steam nor Lutris)
+rm -rf "$OCULUS_HOMES/someone/.local/share/flatpak/app/net.lutris.Lutris"
+epic="$OCULUS_HOMES/someone/.local/share/flatpak/app/com.epicgames.launcher/current/active"
+mkdir -p "$epic"
+printf '[Application]\nruntime=org.gnome.Platform/x86_64/51\n' > "$epic/metadata"
+reset; "$script" 2>/dev/null || fail "Flathub Epic run"
+grep -q nvidia32=1 "$OCULUS_PREINSTALL_STATE/gpu-extensions.sig" && fail "Flathub's Epic needs no 32-bit libraries from us"
+printf '[Application]\nruntime=com.oculusdesktop.Platform/x86_64/27.0\n' > "$epic/metadata"
+reset; "$script" 2>/dev/null || fail "Oculus Epic run"
+grep -q nvidia32=1 "$OCULUS_PREINSTALL_STATE/gpu-extensions.sig" || fail "Oculus Epic wants the 32-bit NVIDIA libraries"
+reset; "$script" 2>/dev/null; [ ! -s "$MOCK_CALLS" ] || fail "32-bit signature stored for Epic: $(cat "$MOCK_CALLS")"
 
 # --- the NVIDIA GPU is powered off (oculus-gpu-mode intel): no NVIDIA work, the signature just changes ---
 rm -rf "$work/pci/0000:00:04.0"

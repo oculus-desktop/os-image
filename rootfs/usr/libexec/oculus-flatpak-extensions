@@ -52,11 +52,11 @@ nvidia_version() {
     case "$v" in [0-9]*.[0-9]*) echo "$v" ;; esac
 }
 
-# Steam or Lutris built on the Oculus runtime (Flathub's bring their own drivers through freedesktop extensions)
+# Steam, Lutris or the Epic Games Launcher built on the Oculus runtime (Flathub's bring their own drivers through freedesktop extensions)
 has_oculus_steam() {
     local metadata app
     for metadata in "$system_flatpak" "$homes"/*/.local/share/flatpak; do
-        for app in com.valvesoftware.Steam net.lutris.Lutris; do
+        for app in com.valvesoftware.Steam net.lutris.Lutris com.epicgames.launcher; do
             grep -qs '^runtime=com\.oculusdesktop\.Platform/' "$metadata/app/$app/current/active/metadata" && return 0
         done
     done
