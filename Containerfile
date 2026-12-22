@@ -79,8 +79,8 @@ FROM base AS fedora-tier
 LABEL org.opencontainers.image.source="https://github.com/oculus-desktop/os-image"
 
 # The base image lags Fedora's updates, and `dnf install` only upgrades what it needs: upgrade the rest, or
-# ci/ensure-tier.sh finds the same pending update after every rebuild. The kernel stays pinned (nvidia/pin-kernel.sh).
-RUN dnf -y upgrade --exclude='kernel*' && dnf clean all
+# ci/ensure-tier.sh finds the same pending update after every rebuild. Every package built from the kernel source RPM stays pinned (nvidia/pin-kernel.sh).
+RUN dnf -y upgrade --exclude='kernel*' --exclude=python3-perf && dnf clean all
 
 # ---------------------------------------------------------------------------
 # 1. Codecs: Fedora's free set + Cisco OpenH264 + GStreamer (for Epiphany playback)
@@ -200,6 +200,10 @@ RUN --mount=type=bind,source=drivers,target=/drivers \
 
 # switcheroo-control lets the compositor and apps pick the right GPU on hybrid (Optimus/PRIME) laptops.
 RUN dnf -y install switcheroo-control mokutil && dnf clean all
+
+# Fedora packages that other packages pulled in (python3-perf, kernel-tools, ...) come from the kernel source RPM too:
+# move them to the image kernel's build, so the image never mixes kernel versions.
+RUN --mount=type=bind,source=nvidia,target=/nvidia /nvidia/sync-kernel-pkgs.sh
 
 # ---------------------------------------------------------------------------
 # TIER 2 (final image): the Oculus layers on top of tier 1. CI passes the published tier 1 as FEDORA_TIER; building
@@ -415,6 +419,13 @@ RUN kver="$(cd /usr/lib/modules && echo *)" \
     && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -Eq 'nvidia-drm\.ko' \
     && modinfo -k "$kver" -F signer nvidia | grep -qx 'ublue kernel' \
     && rpm -q nvidia-driver >/dev/null
+
+# Every package built from the kernel source RPM (kernel-tools, python3-perf, ...) must be on the image kernel's
+# version (sync-kernel-pkgs.sh above); this catches anything installed after it.
+RUN kver="$(cd /usr/lib/modules && echo *)" \
+    && mixed="$(rpm -qa --qf '%{SOURCERPM} %{VERSION}-%{RELEASE} %{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' \
+         | awk -v vr="${kver%.*}" '$1 ~ /^kernel-[0-9]/ && $2 != vr {print $3}')" \
+    && if [ -n "$mixed" ]; then echo "kernel packages not on $kver: $mixed" >&2; exit 1; fi
 
 # Wi-Fi firmware (Intel AX211 = iwlwifi-so-a0-gf-a0, Realtek rtw89, MediaTek mt79xx): vendor firmware is split into
 # subpackages, so fail the build if any is missing rather than shipping an image with no Wi-Fi.

@@ -8,6 +8,7 @@ image. Nothing is built or installed at runtime (`/usr` is read-only and host pa
 | --- | --- |
 | `pin-kernel.sh` | Pins the image to exactly one kernel: the one the kmod RPM was built for; falls back to Koji for kernels no longer in the updates repo. |
 | `install-userspace.sh` | Final stage: installs the kmod and userspace RPMs from the akmods image and checks version, signer and signing key. |
+| `sync-kernel-pkgs.sh` | Last tier 1 step: moves kernel-source packages that dependencies pulled in at Fedora's newest build onto the image kernel. |
 | `lib.sh` | Reads the kernel from the kmod RPM; Koji fallback for kernel packages. |
 | `ci-select.sh` | CI: resolves the akmods image (by digest), its driver and kernel, and whether Fedora's newest kernel is held back. |
 | `akmods-ublue.der` | Universal Blue's public module-signing certificate (for MOK enrollment). |
@@ -35,3 +36,7 @@ display instead.
 ```bash
 podman build -t oculus-os-image .   # pulls the newest akmods-nvidia-open:main-<fedora> from ghcr.io
 ```
+
+`pin-kernel.sh` pins every package built from the kernel source RPM (`kernel-tools`, `python3-perf`, ...), not only
+the ones with modules, and fails when any is left on another version. The Containerfile repeats that check on the
+final image, so a later `dnf install` cannot pull a newer one in.

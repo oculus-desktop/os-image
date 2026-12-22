@@ -14,17 +14,24 @@ want="$(akmods_kernel "$akmods")"
 have="$(cd /usr/lib/modules && echo *)"
 arch="$(uname -m)"
 
-if [ -n "$want" ] && [ "$want" != "$have" ]; then
+# Every package built from the kernel source RPM moves together (kernel-tools and kernel-tools-libs included, not
+# just the ones that carry modules), and the check runs even when the base already ships the wanted kernel.
+if [ -n "$want" ]; then
     vr="$(kernel_vr "$want")"
-    pkgs="$(rpm -qa --qf '%{NAME}\n' 'kernel' 'kernel-core' 'kernel-modules' 'kernel-modules-core' 'kernel-modules-extra' | sort -u | tr '\n' ' ')"
-    echo "kernel: base ships $have, pinning to $want ($pkgs)" >&2
-    # shellcheck disable=SC2086
-    kernel_install "$vr" "$arch" $pkgs
-    # Drop every other kernel build (installonly keeps old ones). The base image's kernel is not the
-    # running kernel here, so the protection must be switched off.
-    old="$(rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' $pkgs | grep -v -F -- "-$vr.$arch" || true)"
-    [ -z "$old" ] || dnf -y remove --setopt=protect_running_kernel=False $old
-    dnf clean all
+    if [ -n "$(kernel_mismatched "$vr")" ]; then
+        pkgs="$(kernel_pkgs | tr '\n' ' ')"
+        echo "kernel: base ships $have, pinning to $want ($pkgs)" >&2
+        # shellcheck disable=SC2086
+        kernel_install "$vr" "$arch" $pkgs
+        # Drop every other kernel build (installonly keeps old ones). The base image's kernel is not the
+        # running kernel here, so the protection must be switched off.
+        old="$(kernel_mismatched "$vr")"
+        # shellcheck disable=SC2086
+        [ -z "$old" ] || dnf -y remove --setopt=protect_running_kernel=False $old
+        dnf clean all
+    fi
+    left="$(kernel_mismatched "$vr")"
+    [ -z "$left" ] || { echo "kernel: packages not on $vr: $left" >&2; exit 1; }
 fi
 
 n="$(find /usr/lib/modules -mindepth 1 -maxdepth 1 -type d | wc -l)"

@@ -35,7 +35,7 @@ closure="$(podman run --rm "$repo:probe" cat /closure.txt)"
 
 intent="$( { printf '%s\n' "$section" "$closure" "$BASE_DIGEST" "$KERNEL_VERSION" "$NVIDIA_VERSION" "${NVIDIA_AKMODS:?}" "${UBLUE_AKMODS:?}"
              cat "$root/drivers/install.sh"
-             cat "$root/nvidia/pin-kernel.sh" "$root/nvidia/install-userspace.sh" "$root/nvidia/lib.sh" \
+             cat "$root/nvidia/pin-kernel.sh" "$root/nvidia/sync-kernel-pkgs.sh" "$root/nvidia/install-userspace.sh" "$root/nvidia/lib.sh" \
                 "$root/nvidia/akmods-ublue.der" "$root/nvidia/oculus-module-signing.der"; } | fp)"
 echo "tier 1 intent fingerprint: $intent" >&2
 
@@ -46,7 +46,7 @@ elif podman pull -q "$repo:$channel" >/dev/null 2>&1; then
     if [ "$pub" != "$intent" ]; then reason="inputs changed ($pub -> $intent)"
     else
         # Same inputs: has Fedora (or a third-party repo enabled in the image) published newer packages? (The kernel is pinned.)
-        out="$(podman run --rm -e LC_ALL=C "$repo:$channel" dnf -y --refresh upgrade --assumeno --exclude='kernel*' 2>&1 || true)"
+        out="$(podman run --rm -e LC_ALL=C "$repo:$channel" dnf -y --refresh upgrade --assumeno --exclude='kernel*' --exclude=python3-perf 2>&1 || true)"
         if grep -q 'Nothing to do' <<<"$out"; then rebuild=0
         elif grep -q 'Transaction Summary' <<<"$out"; then reason="Fedora has package updates"
         else echo "$out" | tail -20 >&2; echo "cannot tell whether tier 1 is current: refusing to guess" >&2; exit 1; fi
