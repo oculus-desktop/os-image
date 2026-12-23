@@ -67,7 +67,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       myna myna-server myna-server-whisper myna-server-openvino \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; [ $rc -eq 0 ] || exit $rc \
     && rpm -qa --qf '%{NAME}\n' | sort -u > /after.txt \
-    && comm -13 /before.txt /after.txt | grep -vE '^(oculus-|libghostty-|git-credential-manager$|gpg-pubkey|myna|ctranslate2|python3-(ctranslate2|faster-whisper|av|openvino-genai)$|openvino-(genai|tokenizers)|intel-npu-(compiler|smi)$|libopenvino-(gguf-frontend|intel-npu-plugin)$)' > /closure.txt \
+    && comm -13 /before.txt /after.txt | grep -vE '^(oculus-|libghostty-|git-credential-manager$|gpg-pubkey|myna|llama-cpp|ctranslate2|python3-(ctranslate2|faster-whisper|av|openvino-genai)$|openvino-(genai|tokenizers)|intel-npu-(compiler|smi)$|libopenvino-(gguf-frontend|intel-npu-plugin)$)' > /closure.txt \
     && test -s /closure.txt
 
 # ---------------------------------------------------------------------------
