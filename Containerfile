@@ -53,7 +53,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-daemon oculus-settings oculus-applications-menu oculus-files oculus-terminal \
       oculus-stylesheet oculus-icons oculus-sound-theme oculus-wallpapers oculus-default-settings \
       oculus-pantheon-agent-polkit oculus-portals oculus-notifications oculus-quick-settings \
-      oculus-onboarding oculus-initial-setup oculus-pantheon-wayland oculus-granite oculus-panel-bluetooth \
+      oculus-onboarding oculus-initial-setup oculus-pantheon-wayland oculus-granite oculus-marble7 oculus-panel-bluetooth \
       oculus-panel-datetime oculus-panel-dictation oculus-panel-keyboard oculus-panel-network oculus-panel-nightlight \
       oculus-panel-notifications oculus-panel-power oculus-panel-sni oculus-panel-sound \
       oculus-settings-desktop oculus-settings-display oculus-settings-network oculus-settings-sound \
@@ -251,7 +251,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-daemon oculus-settings oculus-applications-menu oculus-files oculus-terminal \
       oculus-stylesheet oculus-icons oculus-sound-theme oculus-wallpapers oculus-default-settings \
       oculus-pantheon-agent-polkit oculus-portals oculus-notifications oculus-quick-settings \
-      oculus-onboarding oculus-initial-setup oculus-pantheon-wayland oculus-granite oculus-panel-bluetooth \
+      oculus-onboarding oculus-initial-setup oculus-pantheon-wayland oculus-granite oculus-marble7 oculus-panel-bluetooth \
       oculus-panel-datetime oculus-panel-dictation oculus-panel-keyboard oculus-panel-network oculus-panel-nightlight \
       oculus-panel-notifications oculus-panel-power oculus-panel-sni oculus-panel-sound \
       oculus-settings-desktop oculus-settings-display oculus-settings-network oculus-settings-sound \
