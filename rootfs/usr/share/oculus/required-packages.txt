@@ -86,3 +86,8 @@ myna
 myna-server
 myna-server-whisper
 myna-server-openvino
+oculus-models
+oculus-agent
+oculus-settings-ai
+oculus-panel-models
+oculus-panel-agents
