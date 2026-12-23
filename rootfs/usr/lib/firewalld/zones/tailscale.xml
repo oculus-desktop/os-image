@@ -8,6 +8,8 @@
   <service name="rdp"/>
   <!-- Parental controls between your own devices (oculus-family) -->
   <service name="oculus-family"/>
+  <!-- Pairing between your own computers (oculus-pairing), and its Open Desktop -->
+  <service name="oculus-pairing"/>
   <!-- Audio between your own devices (oculus-audio-network): nothing listens until it is turned on in Sound settings, and the
        sound system only accepts your own devices -->
   <service name="oculus-audio-network"/>

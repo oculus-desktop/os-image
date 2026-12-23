@@ -387,9 +387,13 @@ RUN mkdir -p /usr/share/oculus/filters \
 # every port >= 1025, so the user's own apps work and unsolicited traffic to system ports is rejected).
 # firewalld's %post only selects it when os-release says VARIANT_ID=workstation, which Oculus does not, so
 # link firewalld-workstation.conf like Fedora does (above). Fail the build if the default ever drifts.
+# SSH is not in that zone here (/etc/firewalld/zones/FedoraWorkstation.xml): it is answered on the tailnet only, through
+# the tailscale zone, and the Firewall page can open it for other networks.
 RUN test "$(readlink /etc/firewalld/firewalld.conf)" = firewalld-workstation.conf \
     && test "$(firewall-offline-cmd --get-default-zone)" = FedoraWorkstation \
     && firewall-offline-cmd --check-config \
+    && ! firewall-offline-cmd --zone=FedoraWorkstation --list-services | grep -qw ssh \
+    && firewall-offline-cmd --zone=tailscale --list-services | grep -qw ssh \
     && systemctl is-enabled firewalld.service
 
 # ---------------------------------------------------------------------------
