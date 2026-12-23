@@ -263,7 +263,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services oculus-fontsd \
       oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
       myna myna-server myna-server-whisper myna-server-openvino \
-    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'accountsservice*' 'flatpak*' xdg-dbus-proxy 'glib2*' 'waydroid*' desktop-file-utils \
+    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'accountsservice*' 'flatpak*' xdg-dbus-proxy 'glib2*' 'gstreamer1-plugins-base*' 'waydroid*' desktop-file-utils \
       'openvino*' 'libopenvino*' 'python3-openvino*' 'intel-npu-*' 'plymouth*' \
     && rpm -q --qf '%{RELEASE}' gnome-remote-desktop | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' malcontent-libs | grep -q '\.oculus' \
@@ -272,6 +272,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
     && rpm -q --qf '%{RELEASE}' xdg-dbus-proxy | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' waydroid | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' glib2 | grep -q '\.oculus' \
+    && rpm -q --qf '%{RELEASE}' gstreamer1-plugins-base | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' desktop-file-utils | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' plymouth-plugin-two-step | grep -q '\.oculus' \
     && /ci/check-rebuilds.sh oculus-pantheon \
@@ -289,6 +290,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
 # accountsservice is ours too (packages/specs/oculus-accountsservice): only ours lists systemd-homed users on a system with many
 # accounts and saves their screen time limits without hitting systemd-homed's rate limit. It follows Fedora's updates by itself.
 # plymouth is Fedora's with one change (packages/specs/oculus-plymouth): the maker's logo keeps its size on a desktop.
+# gstreamer1-plugins-base is Fedora's with one patch: its GL colour conversion crashed the NVIDIA driver.
 # ci/check-rebuilds.sh fails the build once Fedora has a newer version than any of our rebuilds, until packages catches up.
 
 # mise (polyglot toolchain manager, https://mise.jdx.dev) from its COPR. Installed here, not in tier 1, so the Fedora tier
