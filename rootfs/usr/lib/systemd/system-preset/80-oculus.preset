@@ -1,5 +1,8 @@
 # Oculus Desktop service defaults
 enable greetd.service
+# GRUB stays hidden on a normal boot
+enable oculus-boot-menu.service
+enable oculus-boot-good.timer
 # PIN sign-in at the login and lock screens
 enable oculus-pin.socket
 enable oculus-afterimage.socket

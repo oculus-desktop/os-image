@@ -1,0 +1,8 @@
+[Unit]
+Description=Mark this boot as good once it has been up for a while
+
+[Timer]
+OnBootSec=60
+
+[Install]
+WantedBy=timers.target

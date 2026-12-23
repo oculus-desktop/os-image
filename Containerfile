@@ -264,7 +264,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
       myna myna-server myna-server-whisper myna-server-openvino \
     && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'accountsservice*' 'flatpak*' xdg-dbus-proxy 'glib2*' 'waydroid*' desktop-file-utils \
-      'openvino*' 'libopenvino*' 'python3-openvino*' 'intel-npu-*' \
+      'openvino*' 'libopenvino*' 'python3-openvino*' 'intel-npu-*' 'plymouth*' \
     && rpm -q --qf '%{RELEASE}' gnome-remote-desktop | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' malcontent-libs | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' accountsservice | grep -q '\.oculus' \
@@ -273,6 +273,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
     && rpm -q --qf '%{RELEASE}' waydroid | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' glib2 | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' desktop-file-utils | grep -q '\.oculus' \
+    && rpm -q --qf '%{RELEASE}' plymouth-plugin-two-step | grep -q '\.oculus' \
     && /ci/check-rebuilds.sh oculus-pantheon \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
 # The upgrade takes Oculus rebuilds of Fedora packages (packages/specs/oculus-gnome-online-accounts and oculus-gvfs: Google
@@ -287,6 +288,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
 # subdomains) and flatpak (only ours puts the website filter into every sandbox).
 # accountsservice is ours too (packages/specs/oculus-accountsservice): only ours lists systemd-homed users on a system with many
 # accounts and saves their screen time limits without hitting systemd-homed's rate limit. It follows Fedora's updates by itself.
+# plymouth is Fedora's with one change (packages/specs/oculus-plymouth): the maker's logo keeps its size on a desktop.
 # ci/check-rebuilds.sh fails the build once Fedora has a newer version than any of our rebuilds, until packages catches up.
 
 # mise (polyglot toolchain manager, https://mise.jdx.dev) from its COPR. Installed here, not in tier 1, so the Fedora tier
@@ -402,6 +404,8 @@ RUN kver="$(cd /usr/lib/modules && echo *)" \
     && dracut --reproducible --force --kver "$kver" "/usr/lib/modules/$kver/initramfs.img" \
     && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'usr/share/plymouth/themes/oculus/oculus.plymouth' \
     && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'Plymouth.ttf -> /usr/share/fonts/rsms-inter-fonts/Inter-Regular.ttf' \
+    && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'usr/share/plymouth/themes/oculus/watermark.png' \
+    && grep -q '^UseSimpledrm=0' /etc/plymouth/plymouthd.conf \
     && grep -q '^Theme=oculus' /etc/plymouth/plymouthd.conf \
     && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'usr/bin/systemd-cryptsetup$' \
     && lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'cryptsetup/libcryptsetup-token-systemd-tpm2\.so$'
@@ -471,6 +475,14 @@ RUN test -x /usr/libexec/oculus-pin && test -e /usr/lib64/security/pam_oculus_pi
 
 # Frame holder between the greeter and the session (ADR 0035)
 RUN test -x /usr/libexec/oculus-afterimage && test "$(systemctl is-enabled oculus-afterimage.socket)" = enabled
+
+# The login screen takes over from the boot splash without a black screen (rootfs/etc/systemd/system/greetd.service
+# needs the helper to know --from-splash and to ship the units that end the splash), and GRUB stays hidden.
+RUN systemctl cat greetd.service | grep -q 'oculus-afterimage --from-splash' \
+    && test -e /usr/lib/systemd/system/oculus-splash-quit.service \
+    && test -e /usr/lib/systemd/system/oculus-splash-failsafe.timer \
+    && test "$(systemctl is-enabled oculus-boot-menu.service)" = enabled \
+    && test "$(systemctl is-enabled oculus-boot-good.timer)" = enabled
 
 # Tailscale: installed but opt-in (disabled), with the helper, polkit rule and firewalld zone the integration relies on.
 RUN rpm -q tailscale oculus-tailscale >/dev/null \

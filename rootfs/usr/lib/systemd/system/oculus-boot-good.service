@@ -1,0 +1,11 @@
+[Unit]
+Description=Mark this boot as good for the boot menu
+ConditionPathExists=/run/ostree-booted
+RequiresMountsFor=/boot
+
+[Service]
+Type=oneshot
+# On a graphical system the login screen has to have stayed up
+ExecCondition=/bin/sh -c '[ "$(systemctl get-default)" != graphical.target ] || systemctl --quiet is-active greetd.service'
+ExecStart=/usr/libexec/oculus-boot-menu good
+PrivateMounts=yes

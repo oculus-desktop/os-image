@@ -1,0 +1,2 @@
+# The shutdown fade and the boot splash are both black: no blinking text cursor on the console between them
+kargs = ["vt.global_cursor_default=0"]

@@ -20,6 +20,8 @@ The image is built in tiers ordered by how often their inputs change, so an Ocul
 rootfs/etc/modules-load.d/ntsync.conf          load ntsync at boot
 rootfs/etc/dconf/db/local.d/00-oculus-defaults Pantheon + Epiphany defaults, default wallpaper
 rootfs/etc/plymouth/plymouthd.conf             Theme=oculus (theme ships in oculus-plymouth-theme)
+rootfs/etc/systemd/system/greetd.service       takes over from the boot splash without a black screen (oculus-afterimage)
+rootfs/usr/libexec/oculus-boot-menu            hides GRUB's menu (Esc opens it; shown after a failed boot and for dual boot)
 rootfs/usr/lib/systemd/system-preset/80-oculus.preset  greetd, homed, stratisd, podman.socket, oculus-mkcert-ca
 rootfs/usr/libexec/oculus-greetd-config        greetd start: greeter, or first-boot setup while no user exists
 ```

@@ -1,0 +1,16 @@
+[Unit]
+Description=Keep the boot menu out of the way
+ConditionPathExists=/run/ostree-booted
+ConditionPathExists=/boot/grub2
+RequiresMountsFor=/boot
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/oculus-boot-menu install
+# A shut down that was asked for says as much for this boot as the timer does
+ExecStop=/usr/libexec/oculus-boot-menu good
+PrivateMounts=yes
+
+[Install]
+WantedBy=multi-user.target

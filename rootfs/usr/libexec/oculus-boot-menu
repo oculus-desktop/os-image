@@ -1,0 +1,76 @@
+#!/bin/sh
+# Oculus Desktop: keep the boot loader quiet, so the maker's logo stays on screen until the boot splash.
+#
+#   oculus-boot-menu install   put our block at the end of GRUB's custom.cfg (bootupd never writes that file)
+#   oculus-boot-menu good      this boot went well: the next one need not show the menu
+#
+# GRUB's static configuration (bootupd) shows its menu for a second on every boot. Our block hides it: Esc, F8 or a
+# held Shift still opens it. It stays visible when something else asked for it (the installer's entries for other
+# operating systems set a longer timeout), and after a boot that was not marked good.
+set -eu
+
+GRUB=${OCULUS_GRUB_DIR:-/boot/grub2}
+BEGIN='# >>> oculus-boot-menu'
+END='# <<< oculus-boot-menu'
+
+block() {
+    cat <<CONFIG
+$BEGIN (written at boot; changes between these lines are replaced)
+if [ "\${timeout}" = "1" ]; then
+  if [ "\${boot_pending}" = "1" ]; then
+    set timeout=5
+  else
+    set timeout_style=hidden
+  fi
+fi
+# Cleared by the running system once the login screen is up
+if [ -s "\${config_directory}/grubenv" ]; then
+  set boot_pending=1
+  save_env -f "\${config_directory}/grubenv" boot_pending
+fi
+$END
+CONFIG
+}
+
+# /boot is read-only outside of updates: open it for this shell's own mounts only, and close it again. It can be an
+# automount over a bind mount of the root file system, so ask whether it can be written rather than reading its options,
+# and close only the mount (bind), never the file system under it.
+writable() {
+    [ -w "$GRUB" ] && return 0
+    mount -o remount,rw /boot
+    trap 'mount -o remount,bind,ro /boot 2>/dev/null || true' EXIT
+}
+
+install_block() {
+    [ -d "$GRUB" ] || return 0
+    cfg=$GRUB/custom.cfg
+    new=$(mktemp)
+    if [ -e "$cfg" ]; then
+        sed "/^$BEGIN/,/^$END/d" "$cfg" > "$new"
+    fi
+    block >> "$new"
+    if [ ! -e "$cfg" ] || ! cmp -s "$new" "$cfg"; then
+        writable
+        # In one step: a half-written file here would be read by the boot loader
+        cp "$new" "$cfg.new"
+        chmod 0644 "$cfg.new"
+        command -v restorecon >/dev/null && restorecon "$cfg.new" 2>/dev/null || true
+        sync "$cfg.new"
+        mv "$cfg.new" "$cfg"
+        sync "$GRUB"
+    fi
+    rm -f "$new"
+}
+
+good() {
+    [ -s "$GRUB/grubenv" ] || return 0
+    grub2-editenv "$GRUB/grubenv" list | grep -q '^boot_pending=' || return 0
+    writable
+    grub2-editenv "$GRUB/grubenv" unset boot_pending
+}
+
+case "${1:-}" in
+    install) install_block ;;
+    good) good ;;
+    *) echo "usage: oculus-boot-menu install|good" >&2; exit 2 ;;
+esac
