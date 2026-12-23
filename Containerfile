@@ -62,7 +62,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
-      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services oculus-fontsd \
+      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-pairing oculus-settings-pairing oculus-app-services oculus-fontsd \
       oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
       myna myna-server myna-server-whisper myna-server-openvino llama-cpp llama-cpp-cuda \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; [ $rc -eq 0 ] || exit $rc \
@@ -260,7 +260,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
-      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services oculus-fontsd \
+      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-pairing oculus-settings-pairing oculus-app-services oculus-fontsd \
       oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
       myna myna-server myna-server-whisper myna-server-openvino llama-cpp llama-cpp-cuda \
     && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'accountsservice*' 'flatpak*' xdg-dbus-proxy 'glib2*' 'gstreamer1-plugins-base*' 'waydroid*' desktop-file-utils \
@@ -515,6 +515,15 @@ RUN for f in login su; do \
     && test "$(systemctl is-enabled oculus-familyd.service)" = enabled \
     && test "$(systemctl --global is-enabled oculus-family-agent.service)" = enabled \
     && test "$(systemctl --global is-enabled oculus-activityd.service)" = enabled
+
+# Pairing between a person's own computers (oculus-pairing): the system service starts on its first call, the session
+# agent answers the person's own computers. The Tailscale zone opens its ports (oculus-pairing firewalld service).
+RUN test -x /usr/libexec/oculus-pairingd \
+    && test -x /usr/bin/oculus-pairing-bridge \
+    && test "$(systemctl --global is-enabled oculus-pairing-agent.service)" = enabled \
+    && grep -q 'port="47633"' /usr/lib/firewalld/services/oculus-pairing.xml \
+    && grep -q 'port="3392"' /usr/lib/firewalld/services/oculus-pairing.xml \
+    && test -e /usr/lib64/switchboard-3/network/libcom.oculusdesktop.settings.pairing.so
 
 # Fonts for everyone (oculus-fontsd). /usr/local is part of the read-only image, so its fonts folder is a link into
 # /var, which fontconfig and every Flatpak then read. ln -T fails the build if a package ever ships a real folder here.

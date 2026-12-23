@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<service>
-  <short>Paired computers</short>
-  <description>Lets a computer you have paired with this one (oculus-pairing) ask for a pairing, and open this computer's desktop from it. Used only in the Tailscale zone.</description>
-  <port protocol="tcp" port="47633"/>
-  <port protocol="tcp" port="3392"/>
-</service>

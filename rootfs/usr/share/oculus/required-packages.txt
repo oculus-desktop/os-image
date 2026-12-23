@@ -91,5 +91,7 @@ llama-cpp-cuda
 oculus-models
 oculus-agent
 oculus-settings-ai
+oculus-pairing
+oculus-settings-pairing
 oculus-panel-models
 oculus-panel-agents

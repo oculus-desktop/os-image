@@ -25,6 +25,8 @@ enable podman.socket
 enable oculus-mkcert-user.service
 # Family requests and notifications (oculus-family)
 enable oculus-family-agent.service
+# Answers the person's paired computers (oculus-pairing)
+enable oculus-pairing-agent.service
 # The person's side of services that Flatpaks ship
 enable oculus-app-services-agent.service
 # Watches the recently used lists from the start of a session (oculus-activity)
