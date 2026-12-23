@@ -64,7 +64,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services oculus-fontsd \
       oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
-      myna myna-server myna-server-whisper myna-server-openvino \
+      myna myna-server myna-server-whisper myna-server-openvino llama-cpp llama-cpp-cuda \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; [ $rc -eq 0 ] || exit $rc \
     && rpm -qa --qf '%{NAME}\n' | sort -u > /after.txt \
     && comm -13 /before.txt /after.txt | grep -vE '^(oculus-|libghostty-|git-credential-manager$|gpg-pubkey|myna|llama-cpp|ctranslate2|python3-(ctranslate2|faster-whisper|av|openvino-genai)$|openvino-(genai|tokenizers)|intel-npu-(compiler|smi)$|libopenvino-(gguf-frontend|intel-npu-plugin)$)' > /closure.txt \
@@ -262,7 +262,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-app-services oculus-fontsd \
       oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
-      myna myna-server myna-server-whisper myna-server-openvino \
+      myna myna-server myna-server-whisper myna-server-openvino llama-cpp llama-cpp-cuda \
     && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'accountsservice*' 'flatpak*' xdg-dbus-proxy 'glib2*' 'gstreamer1-plugins-base*' 'waydroid*' desktop-file-utils \
       'openvino*' 'libopenvino*' 'python3-openvino*' 'intel-npu-*' 'plymouth*' \
     && rpm -q --qf '%{RELEASE}' gnome-remote-desktop | grep -q '\.oculus' \

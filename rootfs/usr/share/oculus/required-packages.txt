@@ -86,6 +86,8 @@ myna
 myna-server
 myna-server-whisper
 myna-server-openvino
+llama-cpp
+llama-cpp-cuda
 oculus-models
 oculus-agent
 oculus-settings-ai
