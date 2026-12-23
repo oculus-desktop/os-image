@@ -264,6 +264,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
       myna myna-server myna-server-whisper myna-server-openvino \
     && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'accountsservice*' 'flatpak*' xdg-dbus-proxy 'glib2*' 'waydroid*' desktop-file-utils \
+      'openvino*' 'libopenvino*' 'python3-openvino*' 'intel-npu-*' \
     && rpm -q --qf '%{RELEASE}' gnome-remote-desktop | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' malcontent-libs | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' accountsservice | grep -q '\.oculus' \
