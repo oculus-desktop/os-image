@@ -336,6 +336,7 @@ RUN mkdir -p /etc/dconf/profile \
     && semodule -n -i /usr/share/oculus/selinux/oculus-android.cil \
     && semodule -n -i /usr/share/oculus/selinux/oculus-action.cil \
     && semodule -n -i /usr/share/oculus/selinux/oculus-afterimage.cil \
+    && semodule -n -i /usr/share/oculus/selinux/oculus-coredump.cil \
     && authselect create-profile oculus -b local --symlink-meta --symlink-pam \
     && sed -i 's/^hosts:.*/hosts:      files myhostname malcontent {if "with-mdns4":mdns4_minimal [NOTFOUND=return]} resolve [!UNAVAIL=return] dns/' /etc/authselect/custom/oculus/nsswitch.conf \
     && authselect select custom/oculus with-silent-lastlog with-systemd-homed with-group-merging with-mdns4 --force \
@@ -557,7 +558,8 @@ RUN rpm -q oculus-android waydroid waydroid-selinux >/dev/null \
     && test -s /usr/share/oculus-app-services/units.d/oculus-android.ini \
     && semodule -l | grep -qx oculus-android \
     && semodule -l | grep -qx oculus-action \
-    && semodule -l | grep -qx oculus-afterimage
+    && semodule -l | grep -qx oculus-afterimage \
+    && semodule -l | grep -qx oculus-coredump
 
 # Audio sharing between your own devices (oculus-audio-network): off until turned on in Sound settings, only on the tailnet.
 RUN rpm -q oculus-audio-network >/dev/null \

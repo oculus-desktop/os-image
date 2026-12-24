@@ -1,0 +1,6 @@
+; Installed into the policy at image build time (see the Containerfile).
+
+; With EnterNamespace=yes (usr/lib/systemd/coredump.conf.d/50-oculus.conf) systemd-coredump mounts the crashed program's
+; file system on /run/systemd/mount-rootfs to name the functions in a sandbox. Fedora's policy lets it mount on other
+; kinds of directory but not this one, so Flatpak crash traces show n/a.
+(allow systemd_coredump_t init_var_run_t (dir (mounton)))
