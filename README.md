@@ -48,12 +48,16 @@ Both the background stage and Settings first run `oculus-upgrade-check`: the ima
 
 systemd-homed shrinks a LUKS home at shutdown and grows it at login. The drop-in `systemd-homed-activate.service.d/10-oculus.conf` gives that shrink up to 15 minutes instead of the default stop timeout, and `rootfs/usr/libexec/oculus-home-grow` (run before `user@.service`) grows a filesystem that an interrupted shrink left small. Test: `tests/test-home-grow.sh`.
 
-On an encrypted disk, homes are Btrfs subvolumes instead (ADR 0028). `oculus-home-migrate` moves an existing LUKS home at its owner's next sign-in (`pam_oculus_home_migrate` passes progress to the login screen), and `oculus-encrypt-offer` answers the login screen's offers to encrypt the disk and to exchange a letter recovery key for words. Tests: `tests/test-home-default-storage.sh`, `tests/test-recovery-words.sh`, and `tests/vm/home-move.sh` (as root, in a VM). The migration service is in `src/home-migrate/`; building the image runs its tests.
+On an encrypted disk, homes are Btrfs subvolumes instead (ADR 0028). `oculus-home-migrate` moves an existing LUKS home at its owner's next sign-in (`pam_oculus_home_migrate` passes progress to the login screen), and `oculus-encrypt-offer` answers the login screen's offers to encrypt the disk and to exchange a letter recovery key for words. Tests: `tests/test-home-default-storage.sh`, `tests/test-recovery-words.sh`, and `tests/vm/home-move.sh` (as root, in a VM). The migration service and its PAM module are the `oculus-home-migrate` package.
 
 > TODO(verify): metered-network gating of the fetch timer and the Settings URI used by the notifier's default action need checking on a running system.
 
 ## CI
 `.github/workflows/build-and-push.yml` builds with podman, lints, pushes to GHCR and signs with keyless `cosign`. Pull requests build and lint only. After the first push, set the GHCR package visibility to public.
+
+## Crashes
+
+`systemd-coredump` keeps what crashed (`coredumpctl list`). Everything compiled in the image comes from a package (the build fails otherwise, `ci/check-compiled-packaged.sh`), and the symbols of what Oculus builds are published per build-id by CI. `oculus-debuginfod` serves them to debuggers on this computer, next to Fedora's debuginfod. `oculus-coredump-debug [PID]` opens a crash in gdb, from the toolbox when the system has none; `flatpak-coredumpctl` does the same inside a Flatpak app's sandbox.
 
 ## Pantheon packages
 Fedora does not ship Pantheon. The RPMs are built from our `oculus-*` forks in [`packages`](https://github.com/oculus-desktop/packages) and published to GHCR as `ghcr.io/oculus-desktop/pantheon-repo`. The `Containerfile` bind-mounts that image during the build. To test locally with your own repo image: `podman build --build-arg PANTHEON_REPO_IMAGE=localhost/pantheon-repo -t localhost/oculus-os:dev .` (add `--isolation=chroot` under rootless podman on WSL).
