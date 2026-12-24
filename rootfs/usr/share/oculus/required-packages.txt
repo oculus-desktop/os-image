@@ -95,3 +95,7 @@ oculus-pairing
 oculus-settings-pairing
 oculus-panel-models
 oculus-panel-agents
+stable-diffusion-cpp
+stable-diffusion-cpp-cuda
+acestep-cpp
+acestep-cpp-cuda
