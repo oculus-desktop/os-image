@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.aristocratos.btop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>btop++</name>
+  <summary>Monitor system resources</summary>
+  <description>
+    <p>A resource monitor for the terminal that shows the usage of the processor, memory, disks, network and processes.</p>
+  </description>
+  <launchable type="desktop-id">btop.desktop</launchable>
+  <url type="homepage">https://github.com/aristocratos/btop</url>
+  <url type="bugtracker">https://github.com/aristocratos/btop/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>

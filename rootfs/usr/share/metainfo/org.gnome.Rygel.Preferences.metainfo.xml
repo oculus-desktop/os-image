@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.gnome.Rygel.Preferences</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LGPL-2.1-or-later</project_license>
+  <name>Rygel Preferences</name>
+  <summary>Configure UPnP/DLNA media sharing</summary>
+  <description>
+    <p>Choose which media is shared with other devices on the network over UPnP and DLNA.</p>
+  </description>
+  <launchable type="desktop-id">rygel-preferences.desktop</launchable>
+  <url type="homepage">https://wiki.gnome.org/Projects/Rygel</url>
+  <url type="bugtracker">https://gitlab.gnome.org/GNOME/rygel/-/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>
