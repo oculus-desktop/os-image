@@ -12,9 +12,27 @@ _oculus_mise_tool_for() {
     awk -v c="$1" '$1 !~ /^#/ && $1 == c { print $2; exit }' /usr/share/oculus/mise-tools.list 2>/dev/null
 }
 
+# A coding agent: "command agent-id mise-tool" in /usr/share/oculus/agent-commands.list
+_oculus_agent_for() {
+    awk -v c="$1" '$1 !~ /^#/ && $1 == c { print $2, $3; exit }' /usr/share/oculus/agent-commands.list 2>/dev/null
+}
+
 _oculus_mise_forward() {
-    local cmd=$1 tool
+    local cmd=$1 tool agent
     shift
+    # A coding agent is offered, not installed on the spot: it asks, installs, signs in, and then runs. With AI turned
+    # off (or no oculus-agent) it says nothing about AI and the command is simply not found.
+    agent=$(_oculus_agent_for "$cmd")
+    if [ -n "$agent" ] && [ -z "${OCULUS_NO_MISE_FALLBACK:-}" ] && command -v oculus-agent >/dev/null 2>&1; then
+        oculus-agent --offer --agent "${agent% *}"
+        case $? in
+            0) mise x "${agent#* }" -- "$cmd" "$@"; return ;;
+            127) ;;
+            *) return 127 ;;
+        esac
+        printf '%s: command not found\n' "$cmd" >&2
+        return 127
+    fi
     tool=$(_oculus_mise_tool_for "$cmd")
     if [ -z "$tool" ] || [ -n "${OCULUS_NO_MISE_FALLBACK:-}" ]; then
         printf '%s: command not found\n' "$cmd" >&2

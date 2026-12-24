@@ -58,6 +58,40 @@ dups=$(grep -vE '^\s*(#|$)' "$list" | awk '{print $1}' | sort | uniq -d)
 [ -z "$dups" ] || fail "mise-tools.list duplicate commands: $dups"
 [ "$(grep -vcE '^\s*(#|$)' "$list")" -ge 30 ] || fail "mise-tools.list should list about 30 commands"
 grep -q '^dotnet dotnet$' "$list" || fail "dotnet must be forwarded to mise"
+
+# Coding agents: the shell offers to install them (oculus-agent --offer) instead of installing on the spot
+agents="$root/usr/share/oculus/agent-commands.list"
+bad=$(grep -vE '^\s*(#|$)|^[a-z0-9]+ +[a-z0-9]+ +[A-Za-z0-9:@/._-]+$' "$agents" || true)
+[ -z "$bad" ] || fail "agent-commands.list malformed: $bad"
+[ "$(grep -vcE '^\s*(#|$)' "$agents")" = 8 ] || fail "agent-commands.list should list the eight coding agents"
+for c in $(grep -vE '^\s*(#|$)' "$agents" | awk '{print $1}'); do
+    ! grep -q "^$c " "$list" || fail "$c is in both mise-tools.list and agent-commands.list"
+done
+t=$(mktemp -d); trap 'rm -rf $t' EXIT
+mkdir -p $t/bin $t/share
+cp "$agents" $t/share/agent-commands.list
+# The handler with stand-ins for oculus-agent and mise: the agent's own tool is run through mise after it is offered
+cat > $t/bin/oculus-agent <<'AGENT'
+#!/bin/bash
+echo "oculus-agent $*" >> "$T/log"
+[ -n "$OFFER_STATUS" ] && exit $OFFER_STATUS
+exit 0
+AGENT
+cat > $t/bin/mise <<'MISE'
+#!/bin/bash
+echo "mise $*" >> "$T/log"
+exit 0
+MISE
+chmod +x $t/bin/*
+sed "s#/usr/share/oculus/#$t/share/#g" "$root/etc/profile.d/oculus-mise.sh" > $t/profile.sh
+run() { T=$t PATH=$t/bin:/usr/bin:/bin OFFER_STATUS=$2 bash --norc -i -c ". $t/profile.sh; $1" 2>&1; }
+: > $t/log; run 'gemini --version' 0 >/dev/null
+grep -qx 'oculus-agent --offer --agent gemini' $t/log || fail "gemini was not offered: $(cat $t/log)"
+grep -qx 'mise x npm:@google/gemini-cli -- gemini --version' $t/log || fail "gemini did not run through mise after the offer: $(cat $t/log)"
+: > $t/log; out=$(run 'claude' 127) || true; echo "$out" | grep -q 'claude: command not found' || fail "AI off should look like a missing command: $out"
+! grep -q 'mise x' $t/log || fail "ran an agent that was refused"
+: > $t/log; run 'codex' 1 >/dev/null || true; ! grep -q 'mise x' $t/log || fail "ran an agent the person declined"
+: > $t/log; OCULUS_NO_MISE_FALLBACK=1 run 'goose' 0 >/dev/null || true; ! grep -q 'oculus-agent' $t/log || fail "offered although the fallback is disabled"
 # Optional: every tool exists in mise's registry
 if command -v mise >/dev/null 2>&1; then
     for t in $(grep -vE '^\s*(#|$)' "$list" | awk '{print $2}' | sort -u); do

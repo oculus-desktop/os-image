@@ -1,0 +1,10 @@
+# Coding agents the shell offers to install when one of these commands is not found (oculus-agent --offer).
+# command, the agent id in oculus-agent's agents.json, and the mise tool that installs it. Keep in step with agents.json.
+claude    claude    claude
+codex     codex     codex
+agy       agy       agy
+gemini    gemini    npm:@google/gemini-cli
+copilot   copilot   copilot
+opencode  opencode  opencode
+qwen      qwen      npm:@qwen-code/qwen-code
+goose     goose     goose-agent
