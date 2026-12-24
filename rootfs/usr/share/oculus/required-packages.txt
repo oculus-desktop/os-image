@@ -8,6 +8,9 @@ oculus-settings-daemon
 oculus-pantheon-agent-polkit
 oculus-portals
 oculus-files
+# Debug symbols for what Oculus builds; moves existing homes to the encrypted layout (ADR 0028)
+oculus-debuginfod
+oculus-home-migrate
 oculus-terminal
 oculus-appcenter
 oculus-sideload

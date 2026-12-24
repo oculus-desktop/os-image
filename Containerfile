@@ -63,7 +63,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-pairing oculus-settings-pairing oculus-app-services oculus-fontsd \
-      oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
+      oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-home-migrate oculus-debuginfod oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
       myna myna-server myna-server-whisper myna-server-openvino llama-cpp llama-cpp-cuda \
       stable-diffusion-cpp stable-diffusion-cpp-cuda acestep-cpp acestep-cpp-cuda \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; [ $rc -eq 0 ] || exit $rc \
@@ -216,15 +216,6 @@ RUN --mount=type=bind,source=nvidia,target=/nvidia /nvidia/sync-kernel-pkgs.sh
 # TIER 2 (final image): the Oculus layers on top of tier 1. CI passes the published tier 1 as FEDORA_TIER; building
 # without it builds tier 1 here first.
 # ---------------------------------------------------------------------------
-# The home folder migration (ADR 0028): its service and PAM module, compiled here so that no compiler ends up in the
-# image. build.sh also runs the service's tests.
-FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION} AS migrate-build
-RUN dnf install -y gcc vala glib2-devel json-glib-devel sqlite-devel pam-devel
-COPY src/ /src/
-RUN sh /src/home-migrate/build.sh /out \
-    && gcc -O2 -Wall -Wextra -Werror -Wno-unused-parameter -fPIC -shared -Wl,-z,relro,-z,now \
-       -o /out/pam_oculus_home_migrate.so /src/pam_oculus_home_migrate.c -lpam
-
 FROM ${FEDORA_TIER}
 ARG PANTHEON_REPO_GPGCHECK
 
@@ -262,7 +253,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-pairing oculus-settings-pairing oculus-app-services oculus-fontsd \
-      oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
+      oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-home-migrate oculus-debuginfod oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
       myna myna-server myna-server-whisper myna-server-openvino llama-cpp llama-cpp-cuda \
       stable-diffusion-cpp stable-diffusion-cpp-cuda acestep-cpp acestep-cpp-cuda \
     && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'accountsservice*' 'flatpak*' xdg-dbus-proxy 'glib2*' 'gstreamer1-plugins-base*' 'waydroid*' desktop-file-utils \
@@ -336,8 +327,6 @@ RUN ! ls /usr/share/wayland-sessions/ /usr/share/xsessions/ 2>/dev/null | grep -
 # mDNS: without with-mdns4 no `.local` name resolves, so network printers are found but cannot be added.
 # Overlays go in /etc (bootc lint rejects /usr/etc inside container images).
 COPY rootfs/ /
-COPY --from=migrate-build /out/pam_oculus_home_migrate.so /usr/lib64/security/
-COPY --from=migrate-build /out/oculus-home-migrate /usr/libexec/oculus-home-migrate
 RUN mkdir -p /etc/dconf/profile \
     && printf 'user-db:user\nsystem-db:local\n' > /etc/dconf/profile/user \
     && dconf update \
@@ -429,6 +418,10 @@ RUN missing="$(grep -vE '^\s*(#|$)' /usr/share/oculus/required-packages.txt | wh
     && if [ -n "$foreign" ]; then echo "non-Oculus Pantheon packages installed: $foreign" >&2; exit 1; fi \
     && devel="$(rpm -qa --qf '%{NAME}\n' | grep -- '-devel$' || true)" \
     && if [ -n "$devel" ]; then echo "development packages installed (a runtime package probably ships a .pc file): $devel" >&2; exit 1; fi
+
+# Everything compiled comes from a package: a package has its debuginfo published (oculus-debuginfod), so a crash in
+# anything Oculus builds can be debugged. Something compiled into the image by hand would have none.
+RUN --mount=type=bind,source=ci,target=/ci /ci/check-compiled-packaged.sh
 
 # NVIDIA: the modules must exist for the image kernel, match the userspace version and be signed by Universal Blue.
 RUN kver="$(cd /usr/lib/modules && echo *)" \

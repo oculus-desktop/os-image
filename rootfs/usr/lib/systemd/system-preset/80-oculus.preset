@@ -10,6 +10,8 @@ enable systemd-homed.service
 # LUKS home folders to btrfs subvolumes, at the next sign-in (ADR 0028)
 enable oculus-home-migrate.socket
 enable oculus-home-migrate-recover.service
+# Debug symbols for crashes of what Oculus builds, fetched when a debugger asks
+enable oculus-debuginfod.socket
 # The login screen offers to encrypt an unencrypted computer (ADR 0028)
 enable oculus-encrypt-offer.socket
 # New homes are subvolumes on an encrypted disk
