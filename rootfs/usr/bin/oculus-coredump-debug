@@ -3,7 +3,7 @@
 #
 #   oculus-coredump-debug [PID | program | path | FIELD=value]     what coredumpctl takes; none means the newest
 #
-# gdb comes from here if it is installed, else from the default toolbox. It is told to look for nothing on this file
+# gdb comes from here if it is installed, else from a toolbox. It is told to look for nothing on this file
 # system: the program and its libraries are found by build-id (from Oculus and Fedora), so the crash of a Flatpak app, or
 # of a build that has since been updated away, opens the same as any other.
 set -eu
@@ -19,9 +19,15 @@ urls=${DEBUGINFOD_URLS:-$(cat /etc/debuginfod/*.urls | tr '\n' ' ')}
 in_toolbox=
 if ! command -v gdb >/dev/null; then
     command -v toolbox >/dev/null || { echo "oculus-coredump-debug: gdb is not installed" >&2; exit 1; }
-    toolbox run sh -c 'command -v gdb >/dev/null' \
-        || { echo "oculus-coredump-debug: install gdb in your toolbox first: toolbox run sudo dnf install gdb" >&2; exit 1; }
-    in_toolbox="toolbox run"
+    # Plain "toolbox run" cannot tell which release Oculus is built on (its os-release has ID=oculus), so name one: the
+    # toolbox of this release, else the first there is
+    boxes=$(toolbox list --containers 2>/dev/null | awk 'NR > 1 { print $2 }')
+    box=fedora-toolbox-$(. /usr/lib/os-release && printf %s "${BASE_VERSION_ID:-}")
+    printf '%s\n' "$boxes" | grep -qx "$box" || box=$(printf '%s\n' "$boxes" | head -n 1)
+    [ -n "$box" ] || { echo "oculus-coredump-debug: create a toolbox first (Terminal, New Tab in Toolbox)" >&2; exit 1; }
+    toolbox run -c "$box" sh -c 'command -v gdb >/dev/null' \
+        || { echo "oculus-coredump-debug: install gdb in your toolbox first: toolbox run -c $box sudo dnf install gdb" >&2; exit 1; }
+    in_toolbox="toolbox run -c $box"
 fi
 $in_toolbox env DEBUGINFOD_URLS="$urls" DEBUGINFOD_TIMEOUT="${DEBUGINFOD_TIMEOUT:-600}" \
     gdb -q -iex "set debuginfod enabled on" -iex "set sysroot /nonexistent" -ex "core-file $core"
