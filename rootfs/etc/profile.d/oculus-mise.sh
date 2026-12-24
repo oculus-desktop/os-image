@@ -27,6 +27,10 @@ _oculus_mise_forward() {
     mise x "$tool" -- "$cmd" "$@"
 }
 
+# `mup` updates every mise tool to the newest release right away, without the delay mise gives new releases (as in
+# Omarchy). Software's automatic updates keep that delay.
+alias mup='MISE_MINIMUM_RELEASE_AGE=0 mise up'
+
 if [ -n "${BASH_VERSION:-}" ]; then
     command_not_found_handle() { _oculus_mise_forward "$@"; }
     eval "$(mise activate bash)"

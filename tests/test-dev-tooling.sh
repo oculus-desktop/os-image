@@ -88,6 +88,10 @@ forward | grep -qx 'mise-use --global node@latest' || fail "an unpinned tool mus
 out=$(PATH="$tmp:$PATH" bash --norc -i -c ". '$root/etc/profile.d/oculus-mise.sh'; _oculus_mise_tool_for() { awk -v c=\"\$1\" '\$1 !~ /^#/ && \$1 == c { print \$2; exit }' '$list'; }; definitely-not-a-command" 2>&1 | tail -1 || true)
 case "$out" in *"definitely-not-a-command"*"not found"*) ;; *) fail "unknown command should still be 'not found' (got: $out)" ;; esac
 
+# mup updates every mise tool without the delay mise gives new releases
+out=$(PATH="$tmp:$PATH" bash --norc -i -c ". '$root/etc/profile.d/oculus-mise.sh'; alias mup" 2>&1 | tail -1)
+[ "$out" = "alias mup='MISE_MINIMUM_RELEASE_AGE=0 mise up'" ] || fail "mup alias missing or wrong (got: $out)"
+
 # oculus-dev: help works and rejects unknown commands
 bash "$root/usr/bin/oculus-dev" help | grep -q doctor || fail "oculus-dev help"
 # oculus-dev signers: adds the user's own key once and points git at the file
