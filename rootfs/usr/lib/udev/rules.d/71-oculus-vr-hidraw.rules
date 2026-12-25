@@ -1,0 +1,17 @@
+# The dongles and devices of SteamVR tracked hardware (base station controllers, trackers, headsets), in the "vr" class
+# that WiVRn's sandbox asks for (--hidraw=vr in the patched Flatpak, docs/adr/0042). The IDs are those of steam-devices'
+# 60-steam-vr.rules, without the Steam Controller's receiver (28de:1142). Plugging one in also asks the person's VR server
+# to look again (oculus-vr-device-added.service, oculus-settings-vr).
+ACTION=="remove", GOTO="oculus_vr_end"
+SUBSYSTEM!="hidraw", GOTO="oculus_vr_end"
+
+ATTRS{idVendor}=="28de", ATTRS{idProduct}=="1043|2000|2010|2011|2012|2021|2022|2050|2101|2102|2150|2300|2301", GOTO="oculus_vr"
+ATTRS{idVendor}=="0bb4", ATTRS{idProduct}=="2c87|0306|0309|030a|030b|030c|030e", GOTO="oculus_vr"
+ATTRS{idVendor}=="35bd", ATTRS{idProduct}=="0101|0105|0202|4004", GOTO="oculus_vr"
+ATTRS{idVendor}=="114d", ATTRS{idProduct}=="8a12", GOTO="oculus_vr"
+GOTO="oculus_vr_end"
+
+LABEL="oculus_vr"
+ENV{OCULUS_HIDRAW}="vr", TAG+="uaccess", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}+="oculus-vr-device-added.service"
+
+LABEL="oculus_vr_end"
