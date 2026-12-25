@@ -173,13 +173,13 @@ RUN dnf -y install qemu-system-x86 qemu-ui-dbus qemu-img edk2-ovmf virtiofsd swt
 # delta/difftastic are the pager and structural diff (rootfs/etc/gitconfig). gcr provides
 # gcr-ssh-agent (SSH_AUTH_SOCK, passphrases kept in the oo7 keyring). mkcert + nss-tools back the local HTTPS CA
 # (oculus-mkcert-ca.service); podman-docker/podman-compose give the docker CLI and compose on rootless podman
-# (user podman.socket + DOCKER_HOST exported by oculus-session-env.service). The rest are everyday CLI tools, FIDO/smartcard
+# (user podman.socket + DOCKER_HOST exported by oculus-session-env.service). The rest are everyday CLI tools (fastfetch's Oculus branding comes from oculus-release), FIDO/smartcard
 # support for hardware SSH keys, and adb. mise itself comes from its COPR in the Oculus layer below. elfutils has eu-stack,
 # with which Feedback names the functions and lines of a crash from the debug symbol servers.
 RUN dnf -y install \
       git git-lfs gh git-delta difftastic git-credential-oo7 openssh-clients gcr libsecret \
       mkcert nss-tools podman-docker podman-compose \
-      ripgrep fd-find bat eza fzf zoxide tmux direnv yq btop just \
+      ripgrep fd-find bat eza fzf zoxide tmux direnv yq btop just fastfetch \
       libfido2 pcsc-lite pcsc-lite-ccid yubikey-manager android-tools \
       awscli2 azure-cli elfutils \
     && dnf clean all

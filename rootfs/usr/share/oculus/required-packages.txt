@@ -102,3 +102,4 @@ stable-diffusion-cpp
 stable-diffusion-cpp-cuda
 acestep-cpp
 acestep-cpp-cuda
+fastfetch

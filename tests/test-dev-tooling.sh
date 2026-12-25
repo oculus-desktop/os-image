@@ -8,7 +8,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # Packages named in the Containerfile
 for p in git git-lfs gh git-delta difftastic git-credential-oo7 git-credential-manager gcr mkcert nss-tools podman-docker podman-compose mise \
-         ripgrep fd-find bat eza fzf zoxide tmux direnv yq btop just libfido2 pcsc-lite yubikey-manager android-tools awscli2 azure-cli; do
+         ripgrep fd-find bat eza fzf zoxide tmux direnv yq btop just fastfetch libfido2 pcsc-lite yubikey-manager android-tools awscli2 azure-cli; do
     grep -qE "(^|[[:space:]])$p([[:space:]\\]|$)" "$cf" || fail "$p is not installed by the Containerfile"
 done
 grep -q 'jdxcode/mise' "$cf" || fail "mise COPR repo missing"
