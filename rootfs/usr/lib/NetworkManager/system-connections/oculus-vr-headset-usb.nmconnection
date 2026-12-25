@@ -1,0 +1,18 @@
+# The USB network of a Meta Quest headset (see 71-oculus-vr-headset-usb.rules). Never used to reach anything else.
+[connection]
+id=VR headset (USB)
+uuid=d511f8dd-2ae6-4344-b43e-4dfef85a4bd5
+type=ethernet
+
+[match]
+interface-name=quest*;
+
+[ipv4]
+# The fixed address Steam Link needs on Linux
+method=manual
+address1=10.86.13.38/29
+never-default=true
+
+[ipv6]
+# What WiVRn connects over
+method=link-local

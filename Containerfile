@@ -331,6 +331,7 @@ COPY rootfs/ /
 RUN mkdir -p /etc/dconf/profile \
     && printf 'user-db:user\nsystem-db:local\n' > /etc/dconf/profile/user \
     && dconf update \
+    && chmod 600 /usr/lib/NetworkManager/system-connections/*.nmconnection \
     && semodule -n -i /usr/share/oculus/selinux/oculus-keyring.cil \
     && semodule -n -i /usr/share/oculus/selinux/oculus-home.cil \
     && semodule -n -i /usr/share/oculus/selinux/oculus-android.cil \
