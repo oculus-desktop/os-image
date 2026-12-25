@@ -55,7 +55,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-pantheon-agent-polkit oculus-portals oculus-notifications oculus-quick-settings \
       oculus-onboarding oculus-initial-setup oculus-pantheon-wayland oculus-granite oculus-marble7 oculus-models oculus-agent oculus-settings-ai oculus-panel-models oculus-panel-agents oculus-panel-bluetooth \
       oculus-panel-datetime oculus-panel-dictation oculus-panel-keyboard oculus-panel-network oculus-panel-nightlight \
-      oculus-panel-notifications oculus-panel-power oculus-panel-sni oculus-panel-sound \
+      oculus-panel-notifications oculus-panel-omarchy oculus-panel-power oculus-panel-sni oculus-panel-sound \
       oculus-settings-desktop oculus-settings-display oculus-settings-network oculus-settings-sound \
       oculus-settings-system oculus-settings-useraccounts oculus-settings-power oculus-settings-keyboard \
       oculus-settings-applications oculus-settings-bluetooth oculus-settings-mouse-touchpad \
@@ -246,7 +246,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-pantheon-agent-polkit oculus-portals oculus-notifications oculus-quick-settings \
       oculus-onboarding oculus-initial-setup oculus-pantheon-wayland oculus-granite oculus-marble7 oculus-models oculus-agent oculus-settings-ai oculus-panel-models oculus-panel-agents oculus-panel-bluetooth \
       oculus-panel-datetime oculus-panel-dictation oculus-panel-keyboard oculus-panel-network oculus-panel-nightlight \
-      oculus-panel-notifications oculus-panel-power oculus-panel-sni oculus-panel-sound \
+      oculus-panel-notifications oculus-panel-omarchy oculus-panel-power oculus-panel-sni oculus-panel-sound \
       oculus-settings-desktop oculus-settings-display oculus-settings-network oculus-settings-sound \
       oculus-settings-system oculus-settings-useraccounts oculus-settings-power oculus-settings-keyboard \
       oculus-settings-applications oculus-settings-bluetooth oculus-settings-mouse-touchpad \
