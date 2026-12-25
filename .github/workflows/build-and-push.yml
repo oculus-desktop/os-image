@@ -66,6 +66,7 @@ jobs:
           tests/test-keyring-tpm.sh
           tests/test-rebuild-guard.sh
           tests/test-ensure-tier.sh
+          tests/test-ci-select.sh
           tests/test-sign-image.sh
           tests/test-xbox-firmware.sh
           tests/test-mok-status.sh
@@ -75,7 +76,7 @@ jobs:
           tests/test-encrypt-offer.sh
 
       # NVIDIA driver and kernel come from Universal Blue's akmods image (their signed modules, which Easy Anti-Cheat
-      # accepts). The kernel is held back while their modules trail Fedora's newest kernel.
+      # accepts). The kernel is held back while their modules (NVIDIA or hardware) trail Fedora's newest kernel.
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
         run: echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
@@ -92,7 +93,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           title="Kernel ${{ steps.select.outputs.newest_kernel }} held back: Universal Blue akmods not built for it yet"
-          body="The image uses kernel ${{ steps.select.outputs.kernel_version }}, the kernel of the newest Universal Blue NVIDIA akmods (NVIDIA ${{ steps.select.outputs.nvidia_version }}). It checks again every night and closes this issue when the akmods catch up."
+          body="The image uses kernel ${{ steps.select.outputs.kernel_version }} (NVIDIA ${{ steps.select.outputs.nvidia_version }}), the newest kernel Universal Blue has both its NVIDIA and its hardware akmods for. It checks again every night and closes this issue when the akmods catch up."
           existing="$(gh issue list --label kernel-holdback --state open --json number --jq '.[0].number' || true)"
           if [ -n "$existing" ]; then gh issue edit "$existing" --title "$title" --body "$body"
           else gh issue create --label kernel-holdback --title "$title" --body "$body"; fi

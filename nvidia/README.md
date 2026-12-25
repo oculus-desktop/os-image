@@ -23,6 +23,10 @@ opens a `kernel-holdback` issue until they catch up. The chosen versions are ima
 `org.oculus.nvidia.version`) and `/usr/share/oculus/versions.json`. The live ISO reads the same labels so it uses the
 identical kernel.
 
+The kernel also needs a build of `ghcr.io/ublue-os/akmods` (the gaming hardware modules). Universal Blue builds the two
+images separately, so when the newest NVIDIA kernel has none, CI takes the kernel of `akmods:main-<fedora>` and the NVIDIA
+akmods tagged with it. It fails only when no kernel has both.
+
 ## Secure Boot
 
 The modules are signed by Universal Blue (`ublue kernel`). Users enroll that public key once (MOK) through System Settings or
