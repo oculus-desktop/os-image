@@ -62,7 +62,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
-      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-pairing oculus-settings-pairing oculus-app-services oculus-fontsd \
+      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-vr oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-pairing oculus-settings-pairing oculus-app-services oculus-fontsd \
       oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-home-migrate oculus-debuginfod oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
       myna myna-server myna-server-whisper myna-server-openvino llama-cpp llama-cpp-cuda \
       stable-diffusion-cpp stable-diffusion-cpp-cuda acestep-cpp acestep-cpp-cuda \
@@ -253,7 +253,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
       oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
-      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-pairing oculus-settings-pairing oculus-app-services oculus-fontsd \
+      oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-vr oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-pairing oculus-settings-pairing oculus-app-services oculus-fontsd \
       oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-home-migrate oculus-debuginfod oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
       myna myna-server myna-server-whisper myna-server-openvino llama-cpp llama-cpp-cuda \
       stable-diffusion-cpp stable-diffusion-cpp-cuda acestep-cpp acestep-cpp-cuda \
