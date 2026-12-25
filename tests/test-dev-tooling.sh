@@ -50,6 +50,39 @@ for f in usr/libexec/oculus-mkcert-ca usr/libexec/oculus-mkcert-user usr/bin/ocu
 done
 for f in etc/profile.d/oculus-mise.sh etc/profile.d/oculus-dev-shell.sh; do bash -n "$root/$f" || fail "$f has a syntax error"; done
 
+# oculus-toolbox-enter always enters the standard toolbox, whatever other containers exist
+(
+    stub=$(mktemp -d)
+    trap 'rm -rf "$stub"' EXIT
+    cat >"$stub/toolbox" <<'STUB'
+#!/bin/sh
+echo "$*" >>"$STUB_LOG"
+case "$*" in *create*) exit "${STUB_CREATE_STATUS:-0}" ;; esac
+STUB
+    cat >"$stub/podman" <<'STUB'
+#!/bin/sh
+[ "$*" = "container exists $STUB_CONTAINER" ]
+STUB
+    printf '#!/bin/sh\necho 45\n' >"$stub/rpm"
+    chmod +x "$stub/toolbox" "$stub/podman" "$stub/rpm"
+    release=$(. /usr/lib/os-release 2>/dev/null; printf %s "${BASE_VERSION_ID:-}")
+    name="fedora-toolbox-${release:-45}"
+    enter() { : >"$stub/log"; STUB_LOG="$stub/log" PATH="$stub:$PATH" "$root/usr/bin/oculus-toolbox-enter" --no-dev-packages </dev/null >"$stub/out" 2>&1; }
+
+    STUB_CONTAINER=$name enter || fail "oculus-toolbox-enter with the standard toolbox"
+    [ "$(cat "$stub/log")" = "enter --container $name" ] || fail "oculus-toolbox-enter must only enter $name: $(cat "$stub/log")"
+
+    STUB_CONTAINER=other enter || fail "oculus-toolbox-enter with only other containers"
+    grep -q "create .* $name\$" "$stub/log" || fail "oculus-toolbox-enter must create $name"
+    [ "$(tail -n 1 "$stub/log")" = "enter --container $name" ] || fail "oculus-toolbox-enter must enter $name after creating it"
+
+    status=0
+    STUB_CONTAINER=other STUB_CREATE_STATUS=7 enter || status=$?
+    [ "$status" = 7 ] || fail "oculus-toolbox-enter must pass on a failed create, got $status"
+    grep -q 'Could not create the toolbox' "$stub/out" || fail "oculus-toolbox-enter must report a failed create"
+    ! grep -q '^enter' "$stub/log" || fail "oculus-toolbox-enter must not enter after a failed create"
+) || exit 1
+
 # mise forwarding list: well formed, unique commands
 list="$root/usr/share/oculus/mise-tools.list"
 bad=$(grep -vE '^\s*(#|$)|^[A-Za-z0-9._+-]+ [a-z0-9._-]+$' "$list" || true)
