@@ -24,6 +24,6 @@ toolbox create --assumeyes --distro fedora --release "$release" || exit $?
 list=/usr/share/oculus/toolbox-dev-packages.txt
 if [ "$dev_packages" = 1 ] && [ -r "$list" ]; then
     echo "Installing build tools in the toolbox (once)..."
-    toolbox run sudo dnf -y install $(grep -vE '^\s*(#|$)' "$list") || echo "Could not install the build tools; continuing." >&2
+    toolbox run -c "fedora-toolbox-$release" sudo dnf -y install $(grep -vE '^\s*(#|$)' "$list") || echo "Could not install the build tools; continuing." >&2
 fi
 exec toolbox enter

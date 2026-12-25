@@ -425,6 +425,9 @@ RUN missing="$(grep -vE '^\s*(#|$)' /usr/share/oculus/required-packages.txt | wh
 # anything Oculus builds can be debugged. Something compiled into the image by hand would have none.
 RUN --mount=type=bind,source=ci,target=/ci /ci/check-compiled-packaged.sh
 
+# The skills coding agents are given about this system must not name a command, setting or file it does not have
+RUN --mount=type=bind,source=ci,target=/ci /ci/check-agent-skills.sh
+
 # NVIDIA: the modules must exist for the image kernel, match the userspace version and be signed by Universal Blue.
 RUN kver="$(cd /usr/lib/modules && echo *)" \
     && nv="$(cat /usr/share/oculus/nvidia-version)" \

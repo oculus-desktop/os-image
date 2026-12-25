@@ -1,13 +1,17 @@
 #!/bin/sh
-# Open a crash that systemd-coredump caught in gdb, with debug symbols and sources fetched as gdb needs them.
+# Open a crash that systemd-coredump caught, with debug symbols and sources fetched as they are needed.
 #
-#   oculus-coredump-debug [PID | program | path | FIELD=value]     what coredumpctl takes; none means the newest
+#   oculus-coredump-debug [--stack] [PID | program | path | FIELD=value]     what coredumpctl takes; none means the newest
+#
+# With --stack it only prints the stacks, with eu-stack, which is part of the system. Without it, it opens gdb.
 #
 # gdb comes from here if it is installed, else from a toolbox. It is told to look for nothing on this file
 # system: the program and its libraries are found by build-id (from Oculus and Fedora), so the crash of a Flatpak app, or
 # of a build that has since been updated away, opens the same as any other.
 set -eu
 command -v coredumpctl >/dev/null || { echo "oculus-coredump-debug: run this outside the toolbox" >&2; exit 1; }
+stack=
+if [ "${1:-}" = --stack ]; then stack=1; shift; fi
 # Under the home folder, which a toolbox shares; a core holds the program's memory, so nobody else may read it
 dir="${XDG_CACHE_HOME:-$HOME/.cache}/oculus-coredump"
 mkdir -p -m 700 "$dir"
@@ -15,6 +19,13 @@ core=$(mktemp "$dir/core.XXXXXX")
 trap 'rm -f "$core"' EXIT INT TERM
 coredumpctl dump "$@" --output="$core" >/dev/null
 urls=${DEBUGINFOD_URLS:-$(cat /etc/debuginfod/*.urls | tr '\n' ' ')}
+
+# Not told where the program is: its file may have been rebuilt or updated since, and would give wrong names. eu-stack
+# finds each file by the build id in the core, and the thread that crashed comes first.
+if [ -n "$stack" ]; then
+    DEBUGINFOD_URLS="$urls" DEBUGINFOD_TIMEOUT="${DEBUGINFOD_TIMEOUT:-600}" eu-stack -s --core="$core"
+    exit
+fi
 
 in_toolbox=
 if ! command -v gdb >/dev/null; then
@@ -25,7 +36,7 @@ if ! command -v gdb >/dev/null; then
     box=fedora-toolbox-$(. /usr/lib/os-release && printf %s "${BASE_VERSION_ID:-}")
     printf '%s\n' "$boxes" | grep -qx "$box" || box=$(printf '%s\n' "$boxes" | head -n 1)
     [ -n "$box" ] || { echo "oculus-coredump-debug: create a toolbox first (Terminal, New Tab in Toolbox)" >&2; exit 1; }
-    toolbox run -c "$box" sh -c 'command -v gdb >/dev/null' \
+    toolbox run -c "$box" sh -c 'command -v gdb >/dev/null' </dev/null \
         || { echo "oculus-coredump-debug: install gdb in your toolbox first: toolbox run -c $box sudo dnf install gdb" >&2; exit 1; }
     in_toolbox="toolbox run -c $box"
 fi

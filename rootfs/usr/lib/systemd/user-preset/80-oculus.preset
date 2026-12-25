@@ -36,3 +36,5 @@ enable oculus-lighting-audio.service
 
 # Shares audio with your own devices on the tailnet, only when the user turns it on (oculus-audio-network)
 enable com.oculusdesktop.audionetwork.service
+# Gives this account's coding agents the current Oculus skills (oculus-agent)
+enable oculus-agent-skills.service

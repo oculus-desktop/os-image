@@ -1,0 +1,11 @@
+[Unit]
+Description=Give coding agents the Oculus skills
+Documentation=file:///usr/share/oculus/skills
+
+[Service]
+Type=oneshot
+# Takes them away again when AI is off or a parent has not allowed agents
+ExecStart=/usr/bin/oculus-agent --sync-skills
+
+[Install]
+WantedBy=default.target
