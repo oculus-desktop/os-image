@@ -535,11 +535,12 @@ RUN test -x /usr/libexec/oculus-pairingd \
     && grep -q 'port="3392"' /usr/lib/firewalld/services/oculus-pairing.xml \
     && test -e /usr/lib64/switchboard-3/network/libcom.oculusdesktop.settings.pairing.so
 
-# Fonts for everyone (oculus-fontsd). /usr/local is part of the read-only image, so its fonts folder is a link into
-# /var, which fontconfig and every Flatpak then read. ln -T fails the build if a package ever ships a real folder here.
-RUN mkdir -p /usr/local/share \
-    && { rmdir /usr/local/share/fonts 2>/dev/null || true; } \
-    && ln -sT /var/usrlocal/share/fonts /usr/local/share/fonts \
+# Fonts for everyone (oculus-fontsd). /usr/local is part of the read-only image, so its fonts folder is where a mount
+# puts the one in /var, which fontconfig and every Flatpak then read. It must be a real folder: WebKitGTK's sandbox
+# cannot mount onto a link.
+RUN mkdir -p /usr/local/share/fonts \
+    && test ! -L /usr/local/share/fonts \
+    && systemctl enable usr-local-share-fonts.mount \
     && test -x /usr/libexec/oculus-fontsd \
     && test -s /usr/lib/tmpfiles.d/oculus-fonts.conf
 
