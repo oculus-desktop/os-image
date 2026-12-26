@@ -257,13 +257,14 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-home-migrate oculus-debuginfod oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
       myna myna-server myna-server-whisper myna-server-openvino llama-cpp llama-cpp-cuda \
       stable-diffusion-cpp stable-diffusion-cpp-cuda acestep-cpp acestep-cpp-cuda \
-    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'accountsservice*' 'flatpak*' xdg-dbus-proxy 'glib2*' 'gstreamer1-plugins-base*' 'waydroid*' desktop-file-utils \
+    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'accountsservice*' 'flatpak*' xdg-desktop-portal xdg-dbus-proxy 'glib2*' 'gstreamer1-plugins-base*' 'waydroid*' desktop-file-utils \
       'openvino*' 'libopenvino*' 'python3-openvino*' 'intel-npu-*' 'plymouth*' \
     && rpm -q --qf '%{RELEASE}' gnome-remote-desktop | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' malcontent-libs | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' accountsservice | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' flatpak | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' xdg-dbus-proxy | grep -q '\.oculus' \
+    && rpm -q --qf '%{RELEASE}' xdg-desktop-portal | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' waydroid | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' glib2 | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' gstreamer1-plugins-base | grep -q '\.oculus' \
@@ -283,6 +284,8 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
 # subdomains) and flatpak (only ours puts the website filter into every sandbox).
 # accountsservice is ours too (packages/specs/oculus-accountsservice): only ours lists systemd-homed users on a system with many
 # accounts and saves their screen time limits without hitting systemd-homed's rate limit. It follows Fedora's updates by itself.
+# xdg-desktop-portal is Fedora's with the experimental Credential portal (packages/specs/oculus-xdg-desktop-portal), which
+# passkeys go through; the drop-in in rootfs/usr/lib/systemd/user/xdg-desktop-portal.service.d turns it on.
 # plymouth is Fedora's with one change (packages/specs/oculus-plymouth): the maker's logo keeps its size on a desktop.
 # gstreamer1-plugins-base is Fedora's with one patch: its GL colour conversion crashed the NVIDIA driver.
 # ci/check-rebuilds.sh fails the build once Fedora has a newer version than any of our rebuilds, until packages catches up.
@@ -478,6 +481,9 @@ RUN crate="$(rpm -q --provides oculus-keyring | sed -n 's/^bundled(crate(oo7)) =
 # PIN sign-in: the module the greetd and lock screen PAM stacks name, and its service
 RUN test -x /usr/libexec/oculus-pin && test -e /usr/lib64/security/pam_oculus_pin.so \
     && test "$(systemctl is-enabled oculus-pin.socket)" = enabled \
+    && test -x /usr/libexec/oculus-passkey && test -x /usr/libexec/oculus-passkeys \
+    && test "$(systemctl is-enabled oculus-passkey.socket)" = enabled \
+    && test -s /usr/share/publicsuffix/public_suffix_list.dat \
     && grep -q 'pam_oculus_pin.so local-only' /etc/pam.d/polkit-1
 
 # Frame holder between the greeter and the session (ADR 0035)
