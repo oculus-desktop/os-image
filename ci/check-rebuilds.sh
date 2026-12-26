@@ -47,7 +47,7 @@ done <<<"$ours"
 # means fixes we do not have, which its Obsoletes would hide.
 for pair in gnome-online-accounts:oculus-online-accounts; do
     name="${pair%:*}"; fork="${pair#*:}"
-    stands_for="$(rpm -q --provides "$fork" | awk -v n="$name" '$1 == n && $2 == "=" {print $3; exit}')"
+    stands_for="$(rpm -q --provides "$fork" | awk -v n="$name" '$1 == n && $2 == "=" {print $3; exit}')" || stands_for=""
     theirs="$(query --disable-repo="$repo" "$name" | awk -v n="$name" '$1 == n {print $3; exit}')"
     if [ -z "$stands_for" ] || [ -z "$theirs" ]; then
         echo "check-rebuilds: cannot compare $fork with Fedora's $name" >&2
