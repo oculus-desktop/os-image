@@ -1,5 +1,11 @@
 # Conflicts that already exist and are accepted. Format: accelerator, then the keys that share it.
 # Gala re-binds these two GNOME shortcuts under its own schema (the same action, so nothing fights).
+Shift+Super+end io.elementary.desktop.wm.keybindings:move-to-workspace-end io.elementary.desktop.wm.keybindings:move-to-workspace-last org.gnome.desktop.wm.keybindings:move-to-workspace-last
+Super+end io.elementary.desktop.wm.keybindings:switch-to-workspace-end io.elementary.desktop.wm.keybindings:switch-to-workspace-last org.gnome.desktop.wm.keybindings:switch-to-workspace-last
+# Gala still declares the old names, unbound, for programs that read them
+Shift+Super+0 io.elementary.desktop.wm.keybindings:move-to-workspace-end io.elementary.desktop.wm.keybindings:move-to-workspace-last
+Super+0 io.elementary.desktop.wm.keybindings:switch-to-workspace-end io.elementary.desktop.wm.keybindings:switch-to-workspace-last
+# The same with a Gala from before the new names
 Shift+Super+end io.elementary.desktop.wm.keybindings:move-to-workspace-last org.gnome.desktop.wm.keybindings:move-to-workspace-last
 Super+end io.elementary.desktop.wm.keybindings:switch-to-workspace-last org.gnome.desktop.wm.keybindings:switch-to-workspace-last
 # gnome-settings-daemon's magnifier shortcut shares a key with moving a window to workspace 8.
