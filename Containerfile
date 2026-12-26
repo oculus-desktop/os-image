@@ -61,7 +61,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-applications oculus-settings-bluetooth oculus-settings-mouse-touchpad \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
-      oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
+      oculus-settings-notifications oculus-online-accounts oculus-online-accounts-libs oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-vr oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-pairing oculus-settings-pairing oculus-app-services oculus-fontsd \
       oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-home-migrate oculus-debuginfod oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
       myna myna-server myna-server-whisper myna-server-openvino llama-cpp llama-cpp-cuda \
@@ -122,7 +122,7 @@ RUN dnf -y install \
 
 # Backends for the Printers, Sharing, Online Accounts and Wacom panels (runtime Requires of the plugs too).
 # Printers: cups + cups-pk-helper (polkit-gated changes). Sharing: per-user rygel (DLNA). Online Accounts:
-# evolution-data-server sources plus Fedora's gnome-online-accounts for OAuth providers (Google, Microsoft).
+# evolution-data-server sources plus Fedora's gnome-online-accounts, which tier 2 replaces with our fork.
 # evolution-ews-core lets those EDS daemons serve Exchange and Microsoft 365 calendars and contacts.
 # gvfs-goa mounts GOA Files (OneDrive) in Files and the file chooser. Remote Desktop: gnome-remote-desktop, replaced by
 # the Oculus rebuild in tier 2 and off until the user turns it on in Sharing.
@@ -252,13 +252,14 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       oculus-settings-applications oculus-settings-bluetooth oculus-settings-mouse-touchpad \
       oculus-settings-security-privacy oculus-settings-locale oculus-settings-datetime \
       oculus-bluetooth-daemon oculus-appcenter oculus-settings-screentime-limits oculus-sideload \
-      oculus-settings-notifications oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
+      oculus-settings-notifications oculus-online-accounts oculus-online-accounts-libs oculus-settings-onlineaccounts oculus-settings-printers oculus-tailscale \
       oculus-settings-sharing oculus-settings-wacom oculus-settings-gamepad oculus-settings-vr oculus-settings-disks oculus-lighting oculus-android oculus-audio-network oculus-settings-lighting oculus-devices oculus-devices-libs openrgb oculus-monitor oculus-contractor oculus-activity oculus-family oculus-pairing oculus-settings-pairing oculus-app-services oculus-fontsd \
       oculus-shortcut-overlay oculus-feedback git-credential-manager oculus-keyring oculus-home-migrate oculus-debuginfod oculus-afterimage oculus-release oculus-backgrounds oculus-plymouth-theme \
       myna myna-server myna-server-whisper myna-server-openvino llama-cpp llama-cpp-cuda \
       stable-diffusion-cpp stable-diffusion-cpp-cuda acestep-cpp acestep-cpp-cuda \
-    && dnf -y upgrade 'gvfs*' gnome-online-accounts gnome-online-accounts-libs 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'accountsservice*' 'flatpak*' xdg-desktop-portal xdg-dbus-proxy 'glib2*' 'gstreamer1-plugins-base*' 'waydroid*' desktop-file-utils \
+    && dnf -y upgrade 'gvfs*' 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'accountsservice*' 'flatpak*' xdg-desktop-portal xdg-dbus-proxy 'glib2*' 'gstreamer1-plugins-base*' 'waydroid*' desktop-file-utils \
       'openvino*' 'libopenvino*' 'python3-openvino*' 'intel-npu-*' 'plymouth*' \
+    && rpm -q oculus-online-accounts oculus-online-accounts-libs \
     && rpm -q --qf '%{RELEASE}' gnome-remote-desktop | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' malcontent-libs | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' accountsservice | grep -q '\.oculus' \
@@ -272,8 +273,10 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
     && rpm -q --qf '%{RELEASE}' plymouth-plugin-two-step | grep -q '\.oculus' \
     && /ci/check-rebuilds.sh oculus-pantheon \
     ; rc=$?; rm -f /etc/yum.repos.d/oculus-pantheon.repo; dnf clean all; exit $rc
-# The upgrade takes Oculus rebuilds of Fedora packages (packages/specs/oculus-gnome-online-accounts and oculus-gvfs: Google
-# Drive in Files and the file chooser) from the same repo. They are already installed from Fedora in tier 1, so `install`
+# oculus-online-accounts is our fork of GNOME Online Accounts (Oculus Desktop accounts, and Google Drive): installing it
+# replaces Fedora's packages from tier 1, which it obsoletes.
+# The upgrade takes Oculus rebuilds of Fedora packages (packages/specs/oculus-gvfs: Google Drive in Files and the file
+# chooser) from the same repo. They are already installed from Fedora in tier 1, so `install`
 # alone would do nothing; their higher release (4.oculus1) wins the upgrade. gnome-settings-daemon (1.oculus1) is the
 # same: it lets the lid close action apply with an external monitor (packages/specs/oculus-gnome-settings-daemon).
 # glib2 is Fedora Rawhide's, rebuilt (packages/specs/oculus-glib2): the XDG Intents support that picks the default
