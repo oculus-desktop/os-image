@@ -258,10 +258,11 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
       myna myna-server myna-server-whisper myna-server-openvino llama-cpp llama-cpp-cuda \
       stable-diffusion-cpp stable-diffusion-cpp-cuda acestep-cpp acestep-cpp-cuda \
     && dnf -y upgrade 'gvfs*' 'gnome-settings-daemon*' 'mutter*' gnome-remote-desktop 'malcontent*' 'accountsservice*' 'flatpak*' xdg-desktop-portal xdg-dbus-proxy 'glib2*' 'gstreamer1-plugins-base*' 'waydroid*' desktop-file-utils \
-      'openvino*' 'libopenvino*' 'python3-openvino*' 'intel-npu-*' 'plymouth*' \
+      'openvino*' 'libopenvino*' 'python3-openvino*' 'intel-npu-*' 'plymouth*' 'libportal*' \
     && rpm -q oculus-online-accounts oculus-online-accounts-libs \
     && rpm -q --qf '%{RELEASE}' gnome-remote-desktop | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' malcontent-libs | grep -q '\.oculus' \
+    && rpm -q --qf '%{RELEASE}' libportal | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' accountsservice | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' flatpak | grep -q '\.oculus' \
     && rpm -q --qf '%{RELEASE}' xdg-dbus-proxy | grep -q '\.oculus' \
@@ -291,6 +292,7 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
 # passkeys go through; the drop-in in rootfs/usr/lib/systemd/user/xdg-desktop-portal.service.d turns it on.
 # plymouth is Fedora's with one change (packages/specs/oculus-plymouth): the maker's logo keeps its size on a desktop.
 # gstreamer1-plugins-base is Fedora's with one patch: its GL colour conversion crashed the NVIDIA driver.
+# libportal is Fedora's with one patch: an app that destroys its window from a portal request's callback crashed.
 # ci/check-rebuilds.sh fails the build once Fedora has a newer version than any of our rebuilds, until packages catches up.
 
 # mise (polyglot toolchain manager, https://mise.jdx.dev) from its COPR. Installed here, not in tier 1, so the Fedora tier
