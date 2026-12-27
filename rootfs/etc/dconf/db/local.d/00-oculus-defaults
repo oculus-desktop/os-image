@@ -11,8 +11,8 @@ singleclick-select=false
 audible-bell=false
 
 [org/gnome/desktop/background]
-picture-uri='file:///usr/share/backgrounds/oculus/default.png'
-picture-uri-dark='file:///usr/share/backgrounds/oculus/default.png'
+picture-uri='file:///usr/share/backgrounds/oculus-watson-day.jpg'
+picture-uri-dark='file:///usr/share/backgrounds/oculus-watson-night.jpg'
 picture-options='zoom'
 
 [org/gnome/desktop/interface]
