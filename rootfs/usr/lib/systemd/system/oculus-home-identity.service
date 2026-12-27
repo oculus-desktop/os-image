@@ -1,0 +1,15 @@
+[Unit]
+Description=Repair the owner of homed's identity files
+Documentation=file:///usr/libexec/oculus-home-identity
+DefaultDependencies=no
+After=local-fs.target
+Before=systemd-homed.service
+# Every account change starts this again, several in a row
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/oculus-home-identity
+
+[Install]
+WantedBy=systemd-homed.service

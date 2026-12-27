@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch for homed account changes
+Documentation=file:///usr/libexec/oculus-home-identity
+
+[Path]
+# homed saves its copy of an account here after it has written the one inside the home
+PathChanged=/var/lib/systemd/home
+
+[Install]
+WantedBy=paths.target

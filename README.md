@@ -50,6 +50,8 @@ systemd-homed shrinks a LUKS home at shutdown and grows it at login. The drop-in
 
 On an encrypted disk, homes are Btrfs subvolumes instead (ADR 0028). `oculus-home-migrate` moves an existing LUKS home at its owner's next sign-in (`pam_oculus_home_migrate` passes progress to the login screen), and `oculus-encrypt-offer` answers the login screen's offers to encrypt the disk and to exchange a letter recovery key for words. Tests: `tests/test-home-default-storage.sh`, `tests/test-recovery-words.sh`, and `tests/vm/home-move.sh` (as root, in a VM). The migration service and its PAM module are the `oculus-home-migrate` package.
 
+systemd-homed writes `~/.identity` with the wrong owner when it updates a signed-in account with a subvolume home, after which signing in fails with "Value too large for defined data type". `oculus-home-identity` repairs that at boot and after every account change. Test: `tests/test-home-identity.sh`.
+
 > TODO(verify): metered-network gating of the fetch timer and the Settings URI used by the notifier's default action need checking on a running system.
 
 ## CI

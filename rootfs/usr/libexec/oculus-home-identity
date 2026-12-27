@@ -1,0 +1,24 @@
+#!/usr/bin/bash
+# Gives ~/.identity and ~/.identity-blob back to the owner homed stores a home's files under.
+#
+# A subvolume home keeps its files as nobody on disk, and is mounted with an ID mapping. systemd-homed skips that mapping
+# when it updates an account whose home is already active ("homectl update", a password change), and so writes the two
+# files with the user's own UID. The next activation that has to rewrite them then fails with "Value too large for
+# defined data type", and nobody can sign in.
+set -euo pipefail
+
+homes=${OCULUS_HOMES:-/var/home}
+nobody=65534
+
+for home in "$homes"/*.homedir; do
+    [ -d "$home" ] && [ ! -L "$home" ] || continue
+    # Any other owner is not an ID mapped home, and is left alone
+    [ "$(stat -c %u "$home")" = "$nobody" ] || continue
+    for item in "$home/.identity" "$home/.identity-blob"; do
+        [ -e "$item" ] && [ ! -L "$item" ] || continue
+        [ -n "$(find "$item" ! -uid "$nobody" -print -quit)" ] || continue
+        # -P: the user owns this tree, so no symlink in it is followed
+        chown -R -P -h "$nobody:$nobody" "$item"
+        echo "gave $item back to nobody"
+    done
+done

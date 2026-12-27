@@ -17,6 +17,9 @@ enable oculus-debuginfod.socket
 enable oculus-encrypt-offer.socket
 # New homes are subvolumes on an encrypted disk
 enable oculus-home-default-storage.service
+# homed writes ~/.identity with the wrong owner when it updates a signed-in account
+enable oculus-home-identity.service
+enable oculus-home-identity.path
 enable stratisd.service
 enable podman.socket
 enable firewalld.service
