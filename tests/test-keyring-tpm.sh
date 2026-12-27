@@ -16,10 +16,12 @@ skip="$(line '^session +\[success=1 default=ignore\] +pam_exec\.so quiet quiet_l
 oo7_session="$(line '^-session +optional +pam_oo7\.so auto_start')"
 [ "$((skip + 1))" -eq "$oo7_session" ]
 
-# The vault mark is made only once a session opens, which a wrong password never gets to
-session_auth="$(line '^session +include +system-auth')"
+# The vault mark is made only once a session opens, which a wrong password never gets to. The hook has to run
+# before pam_selinux sets the person's context, which may not execute it.
+selinux_close="$(line '^session +required +pam_selinux\.so close')"
 vault="$(line '^session +optional +pam_exec\.so quiet quiet_log /usr/libexec/oculus-keyring-pam-auth$')"
-[ "$session_auth" -lt "$vault" ]
+selinux_open="$(line '^session +required +pam_selinux\.so open')"
+[ "$selinux_close" -lt "$vault" ] && [ "$vault" -lt "$selinux_open" ]
 
 grep -q '"/usr/libexec/oculus-keyring-pam-auth" file (system_u object_r xdm_unconfined_exec_t' \
     "$root/usr/share/oculus/selinux/oculus-keyring.cil"
