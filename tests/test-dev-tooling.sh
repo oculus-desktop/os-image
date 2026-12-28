@@ -6,13 +6,15 @@ root="$here/../rootfs"
 cf="$here/../Containerfile"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-# Packages named in the Containerfile
+# Packages installed by name
 for p in git git-lfs gh git-delta difftastic git-credential-oo7 git-credential-manager gcr mkcert nss-tools podman-docker podman-compose mise \
          ripgrep fd-find bat eza fzf zoxide tmux direnv yq btop just fastfetch libfido2 pcsc-lite yubikey-manager android-tools awscli2 azure-cli; do
-    grep -qE "(^|[[:space:]])$p([[:space:]\\]|$)" "$cf" || fail "$p is not installed by the Containerfile"
+    [ "$p" = mise ] && continue
+    grep -qxF "$p" "$here/../packages/fedora.list" "$here/../packages/oculus.list" || fail "$p is not installed"
 done
+grep -qE 'dnf -y install .* mise ' "$cf" || fail "mise is not installed"
 grep -q 'jdxcode/mise' "$cf" || fail "mise COPR repo missing"
-grep -q 'rm -f /etc/yum.repos.d/copr-jdxcode-mise.repo' "$cf" || fail "mise repo file must not stay in the image"
+grep -qE 'rm -f .*/etc/yum.repos.d/copr-jdxcode-mise\.repo' "$cf" || fail "mise repo file must not stay in the image"
 # session-manager-plugin is AWS's own RPM: pinned to a version and a checksum that is verified before it is installed
 grep -qE '^ARG SSM_PLUGIN_VERSION=[0-9.]+$' "$cf" || fail "session-manager-plugin version is not pinned"
 grep -qE '^ARG SSM_PLUGIN_SHA256=[0-9a-f]{64}$' "$cf" || fail "session-manager-plugin checksum is not pinned"
@@ -238,7 +240,7 @@ done
 vm list | grep -q '^t1 ' || fail "oculus-vm list"
 vm delete t1 >/dev/null && [ ! -e "$tmp/vms/t1" ] || fail "oculus-vm delete"
 ! vm create 'bad name' 2>/dev/null || fail "oculus-vm must reject odd names"
-grep -qE 'qemu-system-x86[[:space:]]' "$cf" && grep -qE 'qemu-img' "$cf" && grep -qE 'swtpm' "$cf" || fail "Containerfile lacks the QEMU runtime packages"
+for p in qemu-system-x86 qemu-img swtpm; do grep -qxF "$p" "$here/../packages/fedora.list" || fail "fedora.list lacks $p"; done
 [ -s "$root/etc/modules-load.d/vhost-net.conf" ] || fail "vhost_net module config missing"
 
 "$here/test-default-packages.sh" >/dev/null || fail "test-default-packages.sh"

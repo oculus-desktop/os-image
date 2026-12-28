@@ -4,7 +4,7 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 list="$here/../rootfs/usr/share/oculus/required-packages.txt"
-containerfile="$here/../Containerfile"
+lists="$here/../packages"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 pkgs=$(grep -vE '^\s*(#|$)' "$list")
@@ -12,9 +12,12 @@ pkgs=$(grep -vE '^\s*(#|$)' "$list")
 dups=$(echo "$pkgs" | sort | uniq -d)
 [ -z "$dups" ] || fail "duplicate entries: $dups"
 
-# Every required package must be named in the Containerfile install line.
+# Every required package must be installed by name.
 for p in $pkgs; do
-    grep -qE "(^|[[:space:]])$p([[:space:]\\]|$)" "$containerfile" || fail "$p is required but not installed by the Containerfile"
+    grep -qxF "$p" "$lists"/fedora.list "$lists"/oculus.list && continue
+    # mise and the AWS plugin come from outside those repos, named on the Containerfile's install line
+    grep -E 'dnf -y install .*oculus\.list' "$here/../Containerfile" | grep -qE "[ /]$p([ .]|$)" \
+        || fail "$p is required but not installed"
 done
 
 # Optional: verify against a built image when podman and the image are available.

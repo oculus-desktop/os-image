@@ -1,6 +1,6 @@
 #!/bin/bash
-# ci/ensure-tier.sh rebuilds tier 1 when the Fedora packages the Oculus RPMs pull in change, not whenever the list of
-# Oculus RPMs does. podman and the rechunk are stand-ins.
+# ci/ensure-tier.sh rebuilds tier 1 when the package versions that would go into it, or the scripts that add files,
+# change, and not when only the Containerfile does. podman and the rechunk are stand-ins.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -10,8 +10,7 @@ cat >"$tmp/bin/podman" <<'P'
 #!/bin/bash
 case "$1 $*" in
     "build "*) ;;
-    "run "*"cat /closure.txt") cat "$STATE/closure" ;;
-    "run "*) echo "Nothing to do." ;;
+    "run "*"cat /tier1/versions") cat "$STATE/versions" ;;
     "pull "*) [ -f "$STATE/intent" ] ;;
     "image "*RepoDigests*) echo "example/base@sha256:published" ;;
     "image "*) cat "$STATE/intent" ;;
@@ -28,14 +27,15 @@ run() { # prints the log; keeps the fingerprint the "published" tier would then 
 }
 expect() { grep -q "$1" <<<"$2" || { echo "FAIL: expected '$1' in:"; echo "$2"; exit 1; }; }
 
-printf 'one\ntwo\n' >"$tmp/closure"
+printf 'one-1\ntwo-1\n' >"$tmp/versions"
 expect "rebuilding tier 1: no published tier 1" "$(run)"
 expect "tier 1 unchanged" "$(run)"
-sed -i 's/oculus-afterimage oculus-release/oculus-afterimage oculus-another oculus-release/' "$tmp/repo/Containerfile"
-grep -q oculus-another "$tmp/repo/Containerfile"
+echo '# a comment' >>"$tmp/repo/Containerfile"
 expect "tier 1 unchanged" "$(run)"
-printf 'one\ntwo\nthree\n' >"$tmp/closure"
-expect "rebuilding tier 1: inputs changed" "$(run)"
-sed -i 's/^RUN dnf -y upgrade --exclude/RUN dnf -y --refresh upgrade --exclude/' "$tmp/repo/Containerfile"
-expect "rebuilding tier 1: inputs changed" "$(run)"
-echo "ok: tier 1 follows the Fedora package list and its own stage"
+printf 'one-2\ntwo-1\n' >"$tmp/versions"
+expect "rebuilding tier 1: package versions or scripts changed" "$(run)"
+printf 'one-2\n' >"$tmp/versions"
+expect "rebuilding tier 1: package versions or scripts changed" "$(run)"
+echo '# edited' >>"$tmp/repo/drivers/install.sh"
+expect "rebuilding tier 1: package versions or scripts changed" "$(run)"
+echo "ok: tier 1 follows the package versions and the scripts"

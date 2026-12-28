@@ -62,14 +62,28 @@ systemd-homed writes `~/.identity` with the wrong owner when it updates a signed
 `systemd-coredump` keeps what crashed (`coredumpctl list`). Everything compiled in the image comes from a package (the build fails otherwise, `ci/check-compiled-packaged.sh`), and the symbols of what Oculus builds are published per build-id by CI. `oculus-debuginfod` serves them to debuggers on this computer, next to Fedora's debuginfod. `oculus-coredump-debug [PID]` opens a crash in gdb, from the toolbox when the system has none; `flatpak-coredumpctl` does the same inside a Flatpak app's sandbox.
 
 ## Pantheon packages
-Fedora does not ship Pantheon. The RPMs are built from our `oculus-*` forks in [`packages`](https://github.com/oculus-desktop/packages) and published to GHCR as `ghcr.io/oculus-desktop/pantheon-repo`. The `Containerfile` bind-mounts that image during the build. To test locally with your own repo image: `podman build --build-arg PANTHEON_REPO_IMAGE=localhost/pantheon-repo -t localhost/oculus-os:dev .` (add `--isolation=chroot` under rootless podman on WSL).
+Fedora does not ship Pantheon. The desktop originated at elementary OS; it has been heavily modified and is now maintained by Oculus. The RPMs are built from our `oculus-*` repositories by [`packages`](https://github.com/oculus-desktop/packages) and published to GHCR as `ghcr.io/oculus-desktop/pantheon-repo`. The `Containerfile` bind-mounts that image during the build. To test locally with your own repo image: `podman build --build-arg PANTHEON_REPO_IMAGE=localhost/pantheon-repo -t localhost/oculus-os:dev .` (add `--isolation=chroot` under rootless podman on WSL).
+
+## Package lists and Containerfile notes
+
+`packages/fedora.list` is what tier 1 installs from Fedora, `packages/oculus.list` what tier 2 installs from
+`oculus-desktop/packages`. Add a package to one of them; each tier installs its list in one `dnf` run.
+
+- Nothing from RPM Fusion's codecs is in the image: the patent-encumbered ones are the opt-in "Extra Codecs" app.
+  `--enable-repo=fedora-cisco-openh264` brings Cisco's OpenH264.
+- The kernel is pinned to the one the akmods were built for (`nvidia/README.md`).
+- Tier 2 runs `dnf upgrade` for our rebuilds of Fedora packages, because `install` leaves an installed package alone.
+  A rebuild that must never ship as Fedora's build has an `rpm -q ... | grep .oculus` check next to it.
+- Tailscale and Waydroid are installed but off until the user turns them on; OpenRGB never runs upstream's root service.
+- SSH is answered on the tailnet only; the Firewall page can open it elsewhere.
+- The initramfs is built reproducibly, so an unchanged one is not downloaded again.
 
 ## Locales
 
 `/usr` is read-only on a deployed bootc system, so the Language & Region panel (`oculus-settings-locale`)
 never installs packages: it switches between locales that exist in the image (via
-`systemd-localed` and AccountsService). Locales come from `glibc-langpack-*` packages, listed in the
-`Containerfile` (`en de fr es it pt nl pl ru uk tr sv ja ko zh ar he hi`). To offer another language,
+`systemd-localed` and AccountsService). Locales come from `glibc-langpack-*` packages, listed in
+`packages/fedora.list` (`en de fr es it pt nl pl ru uk tr sv ja ko zh ar he hi`). To offer another language,
 add its `glibc-langpack-<lang>` there, or install `glibc-all-langpacks` to offer everything. See
 `oculus-settings-locale/docs/FEDORA.md` for details.
 
