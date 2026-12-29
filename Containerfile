@@ -49,8 +49,8 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
     && dnf -y install \
       tuned-ppd plymouth plymouth-plugin-two-step plymouth-scripts gnome-session gnome-settings-daemon \
       xdg-user-dirs xdg-user-dirs-gtk nm-connection-editor \
-      oculus-gala oculus-wingpanel oculus-dock oculus-greeter oculus-session-settings \
-      oculus-settings-daemon oculus-settings oculus-applications-menu oculus-files oculus-terminal \
+      oculus-gala orbylis-panel oculus-dock oculus-greeter oculus-session-settings \
+      oculus-settings-daemon orbylis-settings oculus-applications-menu oculus-files oculus-terminal \
       oculus-stylesheet oculus-icons oculus-sound-theme oculus-wallpapers oculus-default-settings \
       oculus-pantheon-agent-polkit oculus-portals oculus-notifications oculus-quick-settings \
       oculus-onboarding oculus-initial-setup oculus-pantheon-wayland oculus-granite7 oculus-marble7 oculus-models oculus-agent oculus-settings-ai oculus-panel-models oculus-panel-agents oculus-panel-bluetooth \
@@ -240,8 +240,8 @@ RUN --mount=type=bind,from=pantheon-repo,source=/repo,target=/localrepo \
     --mount=type=bind,source=rootfs/usr/share/oculus/keys,target=/oculus-keys \
     PANTHEON_REPO_GPGCHECK=${PANTHEON_REPO_GPGCHECK} /ci/write-pantheon-repo.sh \
     && dnf -y install \
-      oculus-gala oculus-wingpanel oculus-dock oculus-greeter oculus-session-settings \
-      oculus-settings-daemon oculus-settings oculus-applications-menu oculus-files oculus-terminal \
+      oculus-gala orbylis-panel oculus-dock oculus-greeter oculus-session-settings \
+      oculus-settings-daemon orbylis-settings oculus-applications-menu oculus-files oculus-terminal \
       oculus-stylesheet oculus-icons oculus-sound-theme oculus-wallpapers oculus-default-settings \
       oculus-pantheon-agent-polkit oculus-portals oculus-notifications oculus-quick-settings \
       oculus-onboarding oculus-initial-setup oculus-pantheon-wayland oculus-granite7 oculus-marble7 oculus-models oculus-agent oculus-settings-ai oculus-panel-models oculus-panel-agents oculus-panel-bluetooth \
@@ -535,7 +535,7 @@ RUN test -x /usr/libexec/oculus-pairingd \
     && test "$(systemctl --global is-enabled oculus-pairing-agent.service)" = enabled \
     && grep -q 'port="47633"' /usr/lib/firewalld/services/oculus-pairing.xml \
     && grep -q 'port="3392"' /usr/lib/firewalld/services/oculus-pairing.xml \
-    && test -e /usr/lib64/switchboard-3/network/libcom.oculusdesktop.settings.pairing.so
+    && test -e /usr/lib64/orbylissettings/network/libcom.oculusdesktop.settings.pairing.so
 
 # Fonts for everyone (oculus-fontsd). /usr/local is part of the read-only image, so its fonts folder is where a mount
 # puts the one in /var, which fontconfig and every Flatpak then read. It must be a real folder: WebKitGTK's sandbox

@@ -20,7 +20,7 @@ if [ -s "$blocked_file" ]; then
             --urgency=normal --wait --action=default="Open Settings" \
             "Update Waiting for Your Apps" \
             "Some installed apps would stop working. Update or uninstall them to finish updating.")
-        [ "$action" = default ] && { com.oculusdesktop.settings settings://system 2>/dev/null || com.oculusdesktop.settings & }
+        [ "$action" = default ] && { org.orbylis.settings settings://system 2>/dev/null || org.orbylis.settings & }
     fi
 else
     rm -f "$blocked_state"
@@ -51,6 +51,6 @@ action=$(notify-send --app-name="Oculus Desktop" --icon=software-update-availabl
 case "$action" in
     restart) reboot_now ;;
     # TODO(verify): confirm the Settings URI scheme for the System page on a running session.
-    default) com.oculusdesktop.settings settings://system 2>/dev/null || com.oculusdesktop.settings & ;;
+    default) org.orbylis.settings settings://system 2>/dev/null || org.orbylis.settings & ;;
 esac
 exit 0

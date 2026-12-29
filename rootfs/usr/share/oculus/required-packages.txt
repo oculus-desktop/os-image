@@ -1,7 +1,7 @@
 # Packages that must be installed in every Oculus image (checked at build time, see Containerfile section 6).
 # Add a line here whenever a new component becomes a default.
 oculus-gala
-oculus-wingpanel
+orbylis-panel
 oculus-dock
 oculus-session-settings
 oculus-settings-daemon
@@ -35,7 +35,7 @@ oculus-panel-notifications
 oculus-panel-power
 oculus-panel-sni
 oculus-panel-sound
-oculus-settings
+orbylis-settings
 oculus-settings-applications
 oculus-settings-bluetooth
 oculus-settings-datetime
