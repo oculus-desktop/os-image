@@ -1,0 +1,74 @@
+# syntax=docker/dockerfile:1
+# The upgrade image (orbylis/docs ADR 0059): the last thing Oculus Desktop updates to. It shows one screen that
+# downloads Orbylis Desktop and restarts into it, and holds nothing else: no desktop, apps, codecs or AI.
+#
+# Build from the repository root:  splash/build.sh
+ARG FEDORA_VERSION=45
+ARG ORBYLIS_REPO_IMAGE=ghcr.io/orbylis/orbylis-repo:latest
+ARG NVIDIA_AKMODS=ghcr.io/ublue-os/akmods-nvidia-open:main-${FEDORA_VERSION}
+# The published Oculus image: its /etc and what it tells an update check are carried over
+ARG OCULUS_IMAGE=ghcr.io/oculus-desktop/os-image:latest
+ARG KERNEL_VERSION=
+
+FROM ${ORBYLIS_REPO_IMAGE} AS orbylis-repo
+FROM ${NVIDIA_AKMODS} AS nvidia-out
+FROM ${OCULUS_IMAGE} AS oculus
+# RPMs not yet in the package repository: `--build-context localrpms=<folder>`
+FROM scratch AS localrpms
+
+FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
+ARG KERNEL_VERSION
+ARG NVIDIA_VERSION=
+ARG OCULUS_PROVIDES=
+LABEL org.opencontainers.image.title="Oculus Desktop: upgrade to Orbylis Desktop" \
+      org.opencontainers.image.source="https://github.com/oculus-desktop/os-image" \
+      org.oculus.kernel.version="${KERNEL_VERSION}" \
+      org.oculus.nvidia.version="${NVIDIA_VERSION}" \
+      org.oculus.provides="${OCULUS_PROVIDES}" \
+      containers.bootc="1"
+
+RUN --mount=type=bind,source=nvidia,target=/nvidia \
+    --mount=type=bind,from=nvidia-out,source=/rpms,target=/nvidia-out \
+    /nvidia/pin-kernel.sh /nvidia-out "${KERNEL_VERSION}"
+
+# The NVIDIA display driver, without CUDA beyond the library it links, with Universal Blue's signed modules; the upgrade screen; and Wi-Fi
+RUN --mount=type=bind,source=nvidia,target=/nvidia \
+    --mount=type=bind,source=splash,target=/splash \
+    --mount=type=bind,from=nvidia-out,source=/rpms,target=/nvidia-out \
+    --mount=type=bind,from=orbylis-repo,source=/repo,target=/orbylis \
+    --mount=type=bind,from=localrpms,source=/,target=/localrpms \
+    /splash/install.sh /nvidia-out
+
+# What the initramfs needs, as in Oculus Desktop: early NVIDIA, the boot splash's font, and the encryption step, so
+# that a disk caught halfway still starts
+COPY rootfs/usr/lib/bootc/kargs.d/ /usr/lib/bootc/kargs.d/
+COPY rootfs/usr/lib/dracut/ /usr/lib/dracut/
+COPY rootfs/usr/lib/modprobe.d/oculus-nvidia.conf /usr/lib/modprobe.d/
+COPY rootfs/usr/libexec/oculus-nvidia-gate /usr/libexec/
+COPY splash/rootfs/ /
+
+# /etc stays as Oculus Desktop ships it, so that switching on to Orbylis Desktop merges cleanly: only what the upgrade
+# itself needs is added
+COPY --from=oculus /etc/ /etc/
+COPY --from=oculus /usr/share/plymouth/themes/oculus/ /usr/share/plymouth/themes/oculus/
+COPY splash/etc/ /etc/
+RUN --mount=type=bind,source=splash,target=/splash \
+    /splash/add-policy.py /etc/containers/policy.json && ldconfig
+
+ARG SOURCE_DATE_EPOCH=1
+RUN kver="$(cd /usr/lib/modules && echo *)" \
+    && dracut --reproducible --force --kver "$kver" "/usr/lib/modules/$kver/initramfs.img" \
+    && lsinitrd "/usr/lib/modules/$kver/initramfs.img" > /tmp/initramfs \
+    && grep -q 'usr/share/plymouth/themes/oculus/oculus.plymouth' /tmp/initramfs \
+    && grep -q 'usr/bin/systemd-cryptsetup$' /tmp/initramfs \
+    && grep -q 'cryptsetup/libcryptsetup-token-systemd-tpm2\.so$' /tmp/initramfs \
+    && grep -q 'usr/libexec/oculus-encrypt-root$' /tmp/initramfs \
+    && grep -Eq 'nvidia-drm\.ko' /tmp/initramfs \
+    && rm /tmp/initramfs
+
+RUN rpm -q orbylis-upgrade orbylis-migrate greetd mutter NetworkManager-wifi nvidia-driver \
+    && ! rpm -q nvidia-driver-cuda libcublas \
+    && test -x /usr/bin/org.orbylis.upgrade -a -x /usr/libexec/orbylis-upgrade-session \
+    && for command in bootc skopeo ostree rpm-ostree flatpak pkexec mutter; do command -v $command >/dev/null || exit 1; done
+
+RUN bootc container lint
