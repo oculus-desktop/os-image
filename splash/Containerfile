@@ -49,6 +49,9 @@ COPY rootfs/usr/lib/bootc/kargs.d/ /usr/lib/bootc/kargs.d/
 COPY rootfs/usr/lib/modprobe.d/oculus-nvidia.conf /usr/lib/modprobe.d/
 COPY rootfs/usr/libexec/oculus-nvidia-gate /usr/libexec/
 COPY splash/rootfs/ /
+# The keys the signature policy in Oculus Desktop's /etc names, so that a computer left on this image can still take a
+# fixed one
+COPY rootfs/usr/share/oculus/keys/ /usr/share/oculus/keys/
 
 # /etc stays as Oculus Desktop ships it, so that switching on to Orbylis Desktop merges cleanly: only what the upgrade
 # itself needs is added
@@ -59,6 +62,11 @@ RUN --mount=type=bind,source=splash,target=/splash \
     /splash/add-policy.py /etc/containers/policy.json && ldconfig
 
 ARG SOURCE_DATE_EPOCH=1
+# Every key the policy wants for either OS image is here
+RUN python3 -c 'import json, os, sys; docker = json.load(open("/etc/containers/policy.json"))["transports"]["docker"]; \
+        keys = [k for name in ("ghcr.io/oculus-desktop/os-image", "ghcr.io/orbylis/os-image") \
+                for rule in docker[name] for k in rule["keyPaths"]]; \
+        sys.exit("\n".join("missing " + k for k in keys if not os.path.exists(k)) or 0)'
 # The driver the modules were built for is the one installed
 RUN --mount=type=bind,from=oculus,source=/usr/lib/modules,target=/oculus-modules \
     kver="$(cd /usr/lib/modules && echo *)" \

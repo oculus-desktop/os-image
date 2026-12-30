@@ -1,214 +1,87 @@
+# The upgrade image (splash/README.md). On this branch this file builds that image, not the desktop: GitHub only runs a
+# workflow by hand if main has one of the same name. It runs by hand only, and publishes only when asked to.
 name: Build and push
 
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
-  pull_request:
-  # pantheon-repo was rebuilt (oculus-desktop/packages)
-  repository_dispatch:
-    types: [pantheon-repo-updated]
-  schedule:
-    - cron: "0 6 * * *"
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish the image (latest tags, signing, installer dispatch). Off = dry run: tier-1 image is pushed under a dev tag only."
-        type: boolean
-        default: true
-      force_rebuild:
-        description: "Rebuild tier 1 even if its fingerprint is unchanged"
+        description: "Publish the upgrade image to every Oculus Desktop computer. Off = build and check only."
         type: boolean
         default: false
 
-# Builds publish the same tags: never run two at once. Dry runs (publish=false) only push dev-channel images, so
-# they get their own group and neither wait for nor displace the publishing builds.
+# The same group as main's builds, which move the same tags
 concurrency:
-  group: build-and-push${{ (github.event_name == 'workflow_dispatch' && !inputs.publish) && '-dry-run' || '' }}
+  group: build-and-push
   cancel-in-progress: false
 
 env:
   IMAGE: ghcr.io/oculus-desktop/os-image
 
 jobs:
-  build:
+  splash:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
-      issues: write # report a kernel held back for NVIDIA
       id-token: write # keyless cosign via GitHub OIDC
     steps:
       - uses: actions/checkout@v4
 
-      # publish: this run publishes the final image. can_push: this run may push the cache/tier images (every
-      # non-PR run; dry runs push them under the dev channel so they never touch what users or CI consume).
-      - name: Run context
-        id: ctx
+      - name: Test the publishing checks
+        run: tests/test-splash-publish.sh
+
+      - name: Check that main no longer builds by itself
+        if: inputs.publish
         run: |
-          publish=true; can_push=1
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then publish=false; can_push=""; fi
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "${{ inputs.publish }}" = false ]; then publish=false; fi
-          echo "publish=$publish" >> "$GITHUB_OUTPUT"
-          echo "can_push=$can_push" >> "$GITHUB_OUTPUT"
-          echo "channel=$([ "$publish" = true ] && echo latest || echo dev)" >> "$GITHUB_OUTPUT"
-
-      # Fail fast, before the long image build: the default apps downloaded on first boot
-      # must be exactly the `default: true` apps of the Oculus remote (oculus-desktop/flatpak-remote).
-      - name: Check default apps and preinstall logic
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq flatpak python3-gi gir1.2-flatpak-1.0 ostree >/dev/null
-          tests/test-preinstall-sync.sh
-          tests/test-flatpak-preinstall.sh
-          tests/test-app-sync.sh
-          tests/test-flatpak-signing.sh
-          tests/test-polkit-admin.sh
-          tests/test-keyring-tpm.sh
-          tests/test-rebuild-guard.sh
-          tests/test-ensure-tier.sh
-          tests/test-ci-select.sh
-          tests/test-sign-image.sh
-          tests/test-xbox-firmware.sh
-          tests/test-mok-status.sh
-          tests/test-home-grow.sh
-          tests/test-recovery-words.sh
-          tests/test-home-default-storage.sh
-          tests/test-home-identity.sh
-          tests/test-encrypt-offer.sh
-          tests/test-nvidia-pm.sh
-
-      # NVIDIA driver and kernel come from Universal Blue's akmods image (their signed modules, which Easy Anti-Cheat
-      # accepts). The kernel is held back while their modules (NVIDIA or hardware) trail Fedora's newest kernel.
-      - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
-
-      - name: Select NVIDIA driver and kernel
-        id: select
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: nvidia/ci-select.sh "$IMAGE"
-
-      # The copy the build falls back to once Universal Blue moves past the frozen NVIDIA driver (nvidia/ci-select.sh)
-      - name: Keep the frozen driver's akmods
-        if: steps.select.outputs.frozen == 'false' && steps.ctx.outputs.publish == 'true'
-        env:
-          NVIDIA_AKMODS: ${{ steps.select.outputs.nvidia_akmods }}
-          UBLUE_AKMODS: ${{ steps.select.outputs.ublue_akmods }}
-        run: |
-          v="$(cat nvidia/frozen-driver)"
-          for ref in "$NVIDIA_AKMODS" "$UBLUE_AKMODS"; do
-            name="${ref%@*}"
-            skopeo copy -q --retry-times 3 --all --preserve-digests "docker://$ref" \
-              "docker://ghcr.io/oculus-desktop/${name##*/}:frozen-$v"
-          done
-
-      - name: Report held-back kernel
-        if: steps.select.outputs.held_back == 'true' && steps.ctx.outputs.publish == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          title="Kernel ${{ steps.select.outputs.newest_kernel }} held back: Universal Blue akmods not built for it yet"
-          body="The image uses kernel ${{ steps.select.outputs.kernel_version }} (NVIDIA ${{ steps.select.outputs.nvidia_version }}), the newest kernel Universal Blue has both its NVIDIA and its hardware akmods for. It checks again every night and closes this issue when the akmods catch up."
-          existing="$(gh issue list --label kernel-holdback --state open --json number --jq '.[0].number' || true)"
-          if [ -n "$existing" ]; then gh issue edit "$existing" --title "$title" --body "$body"
-          else gh issue create --label kernel-holdback --title "$title" --body "$body"; fi
-
-      - name: Close held-back kernel issue
-        if: steps.select.outputs.held_back == 'false' && steps.ctx.outputs.publish == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for n in $(gh issue list --label kernel-holdback --state open --json number --jq '.[].number'); do
-            gh issue close "$n" --comment "The Universal Blue akmods are built for the newest kernel again."
-          done
-
-      # Tier 1 (Fedora, RPM Fusion, NVIDIA userspace and modules) is a published image that is only
-      # rebuilt when its fingerprint changes, so an Oculus-only change builds just the Oculus layers on top.
-      - name: Tier 1 (Fedora and NVIDIA layers)
-        id: tier
-        env:
-          IMAGE: ${{ env.IMAGE }}
-          CHANNEL: ${{ steps.ctx.outputs.channel }}
-          CAN_PUSH: ${{ steps.ctx.outputs.can_push }}
-          KERNEL_VERSION: ${{ steps.select.outputs.kernel_version }}
-          NVIDIA_VERSION: ${{ steps.select.outputs.nvidia_version }}
-          NVIDIA_AKMODS: ${{ steps.select.outputs.nvidia_akmods }}
-          UBLUE_AKMODS: ${{ steps.select.outputs.ublue_akmods }}
-          BASE_DIGEST: ${{ steps.select.outputs.base_digest }}
-          FORCE: ${{ inputs.force_rebuild && '1' || '' }}
-        run: |
-          export AUTHFILE="$RUNNER_TEMP/ghcr-auth.json"
-          podman login --authfile "$AUTHFILE" ghcr.io -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}" >/dev/null
-          ci/ensure-tier.sh
-
-      - name: Build image
-        run: |
-          # --timestamp clamps file times in every layer, so layer digests depend on content only (a checkout or a
-          # directory touched by COPY would otherwise change them); the device stores mtime 0 for everything anyway.
-          args=(--pull=always --timestamp 1 --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-                --build-arg "KERNEL_VERSION=${{ steps.select.outputs.kernel_version }}"
-                --build-arg "NVIDIA_VERSION=${{ steps.select.outputs.nvidia_version }}"
-                --build-arg "NVIDIA_AKMODS=${{ steps.select.outputs.nvidia_akmods }}"
-                --build-arg "UBLUE_AKMODS=${{ steps.select.outputs.ublue_akmods }}"
-                --label "org.oculus.base.digest=${{ steps.select.outputs.base_digest }}")
-          [ -z "${{ steps.tier.outputs.tier }}" ] || args+=(--build-arg "FEDORA_TIER=${{ steps.tier.outputs.tier }}")
-          podman build "${args[@]}" -t "$IMAGE:ci" .
-
-      # Package list for Settings, so the updater can show what an update changes from the registry config blob alone
-      # (no layer download). gzip+base64 "name evr" lines, ~18 KB. Added as a config-only layer-less build on top, so
-      # layer digests (and therefore update sizes) are unchanged. The tier-1 rechunk must not carry this label.
-      - name: Label the image with its package list
-        run: |
-          list="$(podman run --rm "$IMAGE:ci" rpm -qa --qf '%{NAME} %{EVR}\n' | sort | gzip -9n | base64 -w0)"
-          # And what it has for apps' services, so that a system can check its apps before upgrading to this image
-          provides="$(podman run --rm "$IMAGE:ci" cat /usr/share/oculus-app-services/provides | gzip -9n | base64 -w0)"
-          printf 'FROM %s\nARG PACKAGES\nARG PROVIDES\nLABEL org.oculus.packages=$PACKAGES org.oculus.provides=$PROVIDES\n' "$IMAGE:ci" \
-            | podman build --timestamp 1 --build-arg "PACKAGES=$list" --build-arg "PROVIDES=$provides" -t "$IMAGE:ci" -f - "$(mktemp -d)"
-
-      - name: bootc container lint
-        run: podman run --rm "$IMAGE:ci" bootc container lint
-
-      # Dry runs push the final image under :dev only (never :latest or the stream tag users follow), so two dry runs
-      # can be compared with tools/layer-diff.py to measure how much of an update a change really re-ships.
-      - name: Push dev image and compare layers (dry run)
-        if: steps.ctx.outputs.publish != 'true' && steps.ctx.outputs.can_push == '1'
-        continue-on-error: true
-        run: |
-          . ci/lib.sh
-          prev="$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://$IMAGE:dev" 2>/dev/null || true)"
-          podman tag "$IMAGE:ci" "$IMAGE:dev"
-          push_retry --digestfile dev-digest "$IMAGE:dev"
-          if [ -n "$prev" ]; then python3 -I tools/layer-diff.py ghcr.io/oculus-desktop/os-image "$prev" "$(cat dev-digest)"
-          else echo "no previous :dev image to compare with"; fi
+          git fetch -q --depth 1 origin main
+          git show FETCH_HEAD:.github/workflows/build-and-push.yml > "$RUNNER_TEMP/main-build.yml"
+          splash/ci/check-main.sh "$RUNNER_TEMP/main-build.yml"
 
       # cosign 2.x: containers (bootc, podman) read only its signature format, not the bundle format 3.x writes.
       - name: Install cosign
-        if: steps.ctx.outputs.publish == 'true'
         uses: sigstore/cosign-installer@v3
         with:
           cosign-release: v2.6.6
 
-      - name: Remember the published image
-        if: steps.ctx.outputs.publish == 'true'
-        id: prev
-        run: echo "digest=$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://$IMAGE:latest" 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+      # A dry run only says what is missing
+      - name: Check the publish order
+        run: |
+          splash/ci/check-order.sh && exit 0
+          [ "${{ inputs.publish }}" = true ] && exit 1
+          echo "::warning::not ready to publish (see above)"
 
-      # Installed systems verify our key signature (rootfs/etc/containers/policy.json) and refuse anything else, so a
-      # build is pushed under its date tag first and gets the tags users follow only once it is signed and verified.
+      - name: Build image
+        run: splash/build.sh -t "$IMAGE:ci"
+
+      # Package list for Settings, so the updater can show what the update changes (as main's builds do)
+      - name: Label the image with its package list
+        run: |
+          list="$(podman run --rm "$IMAGE:ci" rpm -qa --qf '%{NAME} %{EVR}\n' | sort | gzip -9n | base64 -w0)"
+          printf 'FROM %s\nARG PACKAGES\nLABEL org.oculus.packages=$PACKAGES\n' "$IMAGE:ci" \
+            | podman build --timestamp 1 --build-arg "PACKAGES=$list" -t "$IMAGE:ci" -f - "$(mktemp -d)"
+
+      - name: bootc container lint
+        run: podman run --rm "$IMAGE:ci" bootc container lint
+
+      - name: Log in to GHCR
+        if: inputs.publish
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      # Installed computers verify our key signature and refuse anything else, so the image is pushed under its own tag
+      # first and gets the tags they follow only once it is signed and verified
       - name: Push the dated tag
-        if: steps.ctx.outputs.publish == 'true'
+        if: inputs.publish
         id: push
         run: |
           . ci/lib.sh
-          DATE_TAG="$(date -u +%Y%m%d)"
-          podman tag "$IMAGE:ci" "$IMAGE:$DATE_TAG"
-          push_retry --digestfile digest "$IMAGE:$DATE_TAG"
-          echo "date_tag=$DATE_TAG" >> "$GITHUB_OUTPUT"
+          TAG="splash-$(date -u +%Y%m%d)-$GITHUB_RUN_NUMBER"
+          podman tag "$IMAGE:ci" "$IMAGE:$TAG"
+          push_retry --digestfile digest "$IMAGE:$TAG"
           echo "digest=$(cat digest)" >> "$GITHUB_OUTPUT"
 
       - name: Sign image
-        if: steps.ctx.outputs.publish == 'true'
+        if: inputs.publish
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
@@ -216,42 +89,14 @@ jobs:
         run: ci/sign-image.sh "$IMAGE@$DIGEST" "${{ secrets.GITHUB_TOKEN }}"
 
       - name: Move the release tags
-        if: steps.ctx.outputs.publish == 'true'
+        if: inputs.publish
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
         run: |
-          . ci/lib.sh
-          # Release stream tag: the installer ISO for VERSION_ID installs, and installed systems follow, this tag
-          STREAM="$(podman run --rm --entrypoint cat "$IMAGE:ci" /usr/lib/os-release | sed -n 's/^VERSION_ID=//p' | tr -d '"')"
-          [ -n "$STREAM" ] || { echo "cannot read VERSION_ID from the image"; exit 1; }
-          TAGS="latest $STREAM"
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then TAGS="$TAGS ${GITHUB_REF_NAME}"; fi
-          # Copy the signed manifest to each tag inside the registry, so the tag cannot resolve to another digest
+          # The release tag installed computers follow: Oculus Desktop's version, which the image's own os-release
+          # (Fedora's) does not say
+          base="$(podman image inspect --format '{{index .Labels "org.oculus.upgrade.base"}}' "$IMAGE:ci")"
+          STREAM="$(podman run --rm --entrypoint cat "$IMAGE@$base" /usr/lib/os-release | sed -n 's/^VERSION_ID=//p' | tr -d '"')"
+          [ -n "$STREAM" ] || { echo "cannot read VERSION_ID from the Oculus image"; exit 1; }
           copy_retry() { local i; for i in 1 2 3; do skopeo copy --preserve-digests "$@" && return 0; echo "copy failed (attempt $i)" >&2; sleep 15; done; return 1; }
-          for t in $TAGS; do copy_retry "docker://$IMAGE@$DIGEST" "docker://$IMAGE:$t"; done
-
-      - name: Layer changes vs the previous image
-        if: steps.ctx.outputs.publish == 'true' && steps.prev.outputs.digest != ''
-        continue-on-error: true
-        run: python3 -I tools/layer-diff.py ghcr.io/oculus-desktop/os-image "${{ steps.prev.outputs.digest }}" "${{ steps.push.outputs.digest }}"
-
-      - name: Create dispatch token
-        if: steps.ctx.outputs.publish == 'true'
-        id: app
-        uses: actions/create-github-app-token@v1
-        with:
-          app-id: ${{ secrets.OCULUS_APP_ID }}
-          private-key: ${{ secrets.OCULUS_APP_PRIVATE_KEY }}
-          owner: oculus-desktop
-          repositories: installer
-
-      - name: Dispatch os-image-release to installer
-        if: steps.ctx.outputs.publish == 'true'
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-        run: |
-          gh api repos/oculus-desktop/installer/dispatches \
-            -f event_type=os-image-release \
-            -F "client_payload[image_tag]=${{ steps.push.outputs.date_tag }}" \
-            -F "client_payload[image_digest]=${{ steps.push.outputs.digest }}" \
-            -F "client_payload[image]=$IMAGE@${{ steps.push.outputs.digest }}"
+          for t in latest "$STREAM"; do copy_retry "docker://$IMAGE@$DIGEST" "docker://$IMAGE:$t"; done

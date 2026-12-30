@@ -12,16 +12,19 @@ while getopts t:r: option; do
         *) exit 2 ;;
     esac
 done
-oculus=${OCULUS_IMAGE:-ghcr.io/oculus-desktop/os-image:latest}
+# The published Oculus image and the frozen driver's packages for its kernel, both pinned by digest
+selected=$(GITHUB_OUTPUT=/dev/stdout splash/ci/select.sh)
+value() { printf '%s\n' "$selected" | sed -n "s/^$1=//p"; }
+oculus=$(value oculus_image)
+akmods=$(value nvidia_akmods)
 podman image exists "$oculus" || podman pull "$oculus"
-label() { podman image inspect --format "{{index .Labels \"$1\"}}" "$oculus"; }
-# The image takes Oculus Desktop's kernel folder, so the driver packages are the ones built for that kernel
-kernel=$(label org.oculus.kernel.version)
-akmods=${NVIDIA_AKMODS:-ghcr.io/ublue-os/akmods-nvidia-open:main-45-$kernel}
 podman image exists "$akmods" || podman pull "$akmods"
+label() { podman image inspect --format "{{index .Labels \"$1\"}}" "$oculus"; }
 set -- --build-arg "OCULUS_IMAGE=$oculus" --build-arg "NVIDIA_AKMODS=$akmods" \
     --build-arg "OCULUS_PROVIDES=$(label org.oculus.provides)" \
-    --build-arg "KERNEL_VERSION=$kernel" --build-arg "NVIDIA_VERSION=$(label org.oculus.nvidia.version)"
+    --build-arg "KERNEL_VERSION=$(value kernel_version)" --build-arg "NVIDIA_VERSION=$(value nvidia_version)" \
+    --label "org.oculus.upgrade.base=${oculus#*@}" \
+    --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # The build cache does not look inside the folder: its contents go in as an argument, so new packages are installed
 [ -z "$rpms" ] || set -- "$@" --build-context "localrpms=$rpms" \
     --build-arg "LOCAL_RPMS=$(cat "$rpms"/*.rpm | sha256sum | cut -c1-16)"
