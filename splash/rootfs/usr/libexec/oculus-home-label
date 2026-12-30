@@ -1,0 +1,4 @@
+#!/bin/sh
+# Oculus Desktop's settings in /etc run this before a user's services start. The upgrade image has no users whose
+# homes need it, and without it the upgrade screen's own services would not start.
+exit 0
