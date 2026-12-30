@@ -18,7 +18,7 @@ started by hand, and publishes only when asked to:
 
 It refuses to publish until:
 
-- the Orbylis OS image is published and signed, with `orbylis-migrate`, `orbylis-upgrade` and a login screen that shows
+- the Orbylis OS image is published and signed, with `orbylis-migrate` (release 19 or later), `orbylis-upgrade` and a login screen that shows
   the move in it, and the Orbylis Flatpak remote has the NVIDIA extensions for its driver (`ci/check-order.sh`);
 - main no longer builds by itself (no `push`, `schedule` or `repository_dispatch` trigger), which would take the release
   tags back from the upgrade image (`ci/check-main.sh`).
