@@ -11,6 +11,7 @@ image. Nothing is built or installed at runtime (`/usr` is read-only and host pa
 | `sync-kernel-pkgs.sh` | Last tier 1 step: moves kernel-source packages that dependencies pulled in at Fedora's newest build onto the image kernel. |
 | `lib.sh` | Reads the kernel from the kmod RPM; Koji fallback for kernel packages. |
 | `ci-select.sh` | CI: resolves the akmods image (by digest), its driver and kernel, and whether Fedora's newest kernel is held back. |
+| `frozen-driver` | The driver version Oculus Desktop stays on (see `ci-select.sh`). |
 | `akmods-ublue.der` | Universal Blue's public module-signing certificate (for MOK enrollment). |
 | `oculus-module-signing.der` | The **retired** Oculus certificate, shipped only so `oculus-nvidia-mok` can have it removed from the firmware. |
 

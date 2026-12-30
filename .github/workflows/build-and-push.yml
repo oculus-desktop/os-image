@@ -89,6 +89,20 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: nvidia/ci-select.sh "$IMAGE"
 
+      # The copy the build falls back to once Universal Blue moves past the frozen NVIDIA driver (nvidia/ci-select.sh)
+      - name: Keep the frozen driver's akmods
+        if: steps.select.outputs.frozen == 'false' && steps.ctx.outputs.publish == 'true'
+        env:
+          NVIDIA_AKMODS: ${{ steps.select.outputs.nvidia_akmods }}
+          UBLUE_AKMODS: ${{ steps.select.outputs.ublue_akmods }}
+        run: |
+          v="$(cat nvidia/frozen-driver)"
+          for ref in "$NVIDIA_AKMODS" "$UBLUE_AKMODS"; do
+            name="${ref%@*}"
+            skopeo copy -q --retry-times 3 --all --preserve-digests "docker://$ref" \
+              "docker://ghcr.io/oculus-desktop/${name##*/}:frozen-$v"
+          done
+
       - name: Report held-back kernel
         if: steps.select.outputs.held_back == 'true' && steps.ctx.outputs.publish == 'true'
         env:
