@@ -21,5 +21,7 @@ kernel=$(podman image inspect --format '{{index .Labels "ostree.linux"}}' "$akmo
 set -- --build-arg "OCULUS_IMAGE=$oculus" --build-arg "NVIDIA_AKMODS=$akmods" \
     --build-arg "OCULUS_PROVIDES=$(label org.oculus.provides)" \
     --build-arg "KERNEL_VERSION=$kernel" --build-arg "NVIDIA_VERSION=$(label org.oculus.nvidia.version)"
-[ -z "$rpms" ] || set -- "$@" --build-context "localrpms=$rpms"
+# The build cache does not look inside the folder: its contents go in as an argument, so new packages are installed
+[ -z "$rpms" ] || set -- "$@" --build-context "localrpms=$rpms" \
+    --build-arg "LOCAL_RPMS=$(cat "$rpms"/*.rpm | sha256sum | cut -c1-16)"
 exec podman build --security-opt label=disable --timestamp 1 -f splash/Containerfile -t "$tag" "$@" .

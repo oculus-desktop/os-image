@@ -32,6 +32,7 @@ RUN --mount=type=bind,source=nvidia,target=/nvidia \
     /nvidia/pin-kernel.sh /nvidia-out "${KERNEL_VERSION}"
 
 # The NVIDIA display driver, without CUDA beyond the library it links, with Universal Blue's signed modules; the upgrade screen; and Wi-Fi
+ARG LOCAL_RPMS=
 RUN --mount=type=bind,source=nvidia,target=/nvidia \
     --mount=type=bind,source=splash,target=/splash \
     --mount=type=bind,from=nvidia-out,source=/rpms,target=/nvidia-out \
