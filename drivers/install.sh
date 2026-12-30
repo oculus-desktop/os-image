@@ -21,7 +21,7 @@ pkgs=()
 for m in openrazer v4l2loopback xone xpadneo; do
     f="$(one kmods "kmod-$m-$kver-*.rpm")"; pkgs+=("$f")
 done
-for g in 'openrazer-*.noarch.rpm' 'v4l2loopback-[0-9]*.x86_64.rpm' 'xone-kmod-common-*.rpm' 'xpadneo-kmod-common-*.rpm'; do
+for g in 'openrazer-*.noarch.rpm' 'v4l2loopback-[0-9]*.x86_64.rpm' 'xone-kmod-common-*.rpm' 'xpadneo-[0-9]*.rpm' 'xpadneo-akmod-modules-*.rpm'; do
     f="$(one common "$g")"; pkgs+=("$f")
 done
 # Only these files: everything they need is already in the image
