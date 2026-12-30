@@ -9,6 +9,10 @@ on:
         description: "Publish the upgrade image to every Oculus Desktop computer. Off = build and check only."
         type: boolean
         default: false
+      restore:
+        description: "Instead: move latest and 27.0 back to this earlier desktop image (sha256:...). Takes a bad upgrade image back."
+        type: string
+        default: ""
 
 # The same group as main's builds, which move the same tags
 concurrency:
@@ -19,7 +23,26 @@ env:
   IMAGE: ghcr.io/oculus-desktop/os-image
 
 jobs:
+  # Only moves tags: the image keeps the signature it was published with
+  restore:
+    if: inputs.restore != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Move the release tags back
+        env:
+          DIGEST: ${{ inputs.restore }}
+        run: |
+          [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "not a digest: $DIGEST"; exit 1; }
+          echo "${{ secrets.GITHUB_TOKEN }}" | skopeo login ghcr.io -u "${{ github.actor }}" --password-stdin
+          base="$(skopeo inspect --no-tags "docker://$IMAGE@$DIGEST" | jq -r '.Labels["org.oculus.upgrade.base"] // ""')"
+          [ -z "$base" ] || { echo "$DIGEST is an upgrade image, not a desktop image"; exit 1; }
+          for t in latest 27.0; do skopeo copy --preserve-digests "docker://$IMAGE@$DIGEST" "docker://$IMAGE:$t"; done
+
   splash:
+    if: inputs.restore == ''
     runs-on: ubuntu-24.04
     permissions:
       contents: read
