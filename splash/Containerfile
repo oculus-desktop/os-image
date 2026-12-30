@@ -79,6 +79,9 @@ RUN ! grep -rhE '^[^#]*sufficient[^#]*pam_oculus' /etc/pam.d \
         test -e "/usr/lib64/security/$module" || ln -sfn pam_permit.so "/usr/lib64/security/$module"; \
     done
 
+# The upgrade screen's helper may switch the system (the policy is Oculus's, so this module is added to it here)
+RUN semodule -n -i /usr/share/orbylis-upgrade/orbylis-upgrade.cil && semodule -l | grep -qx orbylis-upgrade
+
 # Every script Oculus's settings in /etc require of a user session or the login service must be here
 RUN for script in $(grep -rhE '^Exec[A-Za-z]*=\+?/usr/libexec/oculus' /etc/systemd/system/greetd.service.d \
         /etc/systemd/system/user@.service.d | sed -E 's/^Exec[A-Za-z]*=\+?([^ ]+).*/\1/'); do \
