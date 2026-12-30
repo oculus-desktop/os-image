@@ -1,21 +1,15 @@
 name: Build and push
 
+# Oculus Desktop has had its last build: PCs upgrade to Orbylis Desktop through the image published from the
+# orbylis-upgrade-splash branch. A build from here would take its tags back, so nothing starts one by itself.
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
   pull_request:
-  # pantheon-repo was rebuilt (oculus-desktop/packages)
-  repository_dispatch:
-    types: [pantheon-repo-updated]
-  schedule:
-    - cron: "0 6 * * *"
   workflow_dispatch:
     inputs:
       publish:
         description: "Publish the image (latest tags, signing, installer dispatch). Off = dry run: tier-1 image is pushed under a dev tag only."
         type: boolean
-        default: true
+        default: false
       force_rebuild:
         description: "Rebuild tier 1 even if its fingerprint is unchanged"
         type: boolean

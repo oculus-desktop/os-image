@@ -122,5 +122,8 @@ first user with systemd-homed and restarts greetd. The Live ISO is built from th
 [`installer`](https://github.com/oculus-desktop/installer); `liveuser` and autologin exist only there.
 
 ## Release chain
+**This image has had its last build.** Nothing rebuilds it on its own any more: installed PCs upgrade to Orbylis Desktop
+through the image published from the `orbylis-upgrade-splash` branch. This is how it was built:
+
 `packages` (`pantheon-repo-updated`) or a push to `main` or the nightly schedule rebuilds this image; after signing it
 sends `os-image-release` to `installer`. See the release pipeline doc in `oculus-desktop/docs`.
