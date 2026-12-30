@@ -74,7 +74,7 @@ orbylis_labels() { # <package lines>
     jq -nc --arg p "$(printf '%b' "$1" | gzip -n | base64 -w0)" \
         '{"org.orbylis.packages": $p, "org.orbylis.nvidia.version": "620.85.02"}'
 }
-all='orbylis-greeter 27.0-24.fc45\norbylis-migrate 27.0-19.fc45\norbylis-upgrade 27.0-18.fc45\n'
+all='orbylis-greeter 27.0-24.fc45\norbylis-migrate 27.0-20.fc45\norbylis-upgrade 27.0-18.fc45\n'
 extension() { printf '{"Labels":{"org.flatpak.ref":"runtime/org.fedoraproject.Platform.%s.nvidia-620-85-02/x86_64/1.4"}}' "$1"; }
 echo "{\"Results\":[{\"Images\":[$(extension GL),$(extension GL32)]}]}" > "$IMAGES/index"
 image "$orbylis" sha256:ooo "$(orbylis_labels "$all")"
@@ -84,7 +84,7 @@ image "$orbylis" sha256:ooo "$(orbylis_labels 'orbylis-greeter 27.0-23.fc45\n')"
 check "no migration tool" 1 "has no orbylis-migrate" "$order"
 check "old login screen" 1 "release 23, not 24" "$order"
 image "$orbylis" sha256:ooo "$(orbylis_labels 'orbylis-greeter 27.0-24.fc45\norbylis-migrate 27.0-18.fc45\norbylis-upgrade 27.0-18.fc45\n')"
-check "a migration tool that leaves the old apps" 1 "has orbylis-migrate release 18, not 19" "$order"
+check "a migration tool that leaves the old apps" 1 "has orbylis-migrate release 18, not 20" "$order"
 image "$orbylis" sha256:ooo "$(orbylis_labels "$all")"
 echo "{\"Results\":[{\"Images\":[$(extension GL)]}]}" > "$IMAGES/index"
 check "no 32-bit extension" 1 "no GL32 extension" "$order"

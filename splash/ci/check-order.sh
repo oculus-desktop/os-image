@@ -13,8 +13,8 @@ index=${FLATPAK_INDEX:-https://flatpak.orbylis.org/27.0/index/static}
 keys=${KEYS:-$here/../rootfs/usr/share/orbylis/keys}
 # The first orbylis-greeter that shows a person's move
 greeter=${GREETER_RELEASE:-24}
-# The first orbylis-migrate that removes the replaced apps
-migrate=${MIGRATE_RELEASE:-19}
+# The first orbylis-migrate that removes the replaced apps, GNOME Web among them
+migrate=${MIGRATE_RELEASE:-20}
 missing=0
 
 missing() { echo "not ready: $*" >&2; missing=1; }
