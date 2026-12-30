@@ -16,3 +16,7 @@ TOML
 chmod 0644 "$out"
 # greetd runs confined (xdm_t) and may only read its own configuration types
 chcon -t xdm_var_run_t "$out" 2>/dev/null || true
+
+# On Oculus Desktop the greeter ends the boot splash itself. Here nothing else would, and while the splash holds the
+# display the upgrade screen finds none. Its last picture stays until that screen draws.
+plymouth quit --retain-splash 2>/dev/null || true

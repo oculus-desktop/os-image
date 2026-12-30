@@ -71,6 +71,14 @@ RUN rpm -q orbylis-upgrade orbylis-migrate greetd mutter NetworkManager-wifi nvi
     && test -x /usr/bin/org.orbylis.upgrade -a -x /usr/libexec/orbylis-upgrade-session \
     && for command in bootc skopeo ostree rpm-ostree flatpak pkexec mutter; do command -v $command >/dev/null || exit 1; done
 
+# Oculus's login settings in /etc (polkit's among them) name its own modules, and a missing one fails the whole check.
+# orbylis-migrate links those names to Orbylis's modules, which this image does not have.
+# Nobody signs in to this image with them: each passes. None may be "sufficient", where passing would let someone in.
+RUN ! grep -rhE '^[^#]*sufficient[^#]*pam_oculus' /etc/pam.d \
+    && for module in $(grep -rhvE '^#' /etc/pam.d | grep -oE 'pam_oculus_[a-z0-9_]+\.so' | sort -u); do \
+        test -e "/usr/lib64/security/$module" || ln -sfn pam_permit.so "/usr/lib64/security/$module"; \
+    done
+
 # Every script Oculus's settings in /etc require of a user session or the login service must be here
 RUN for script in $(grep -rhE '^Exec[A-Za-z]*=\+?/usr/libexec/oculus' /etc/systemd/system/greetd.service.d \
         /etc/systemd/system/user@.service.d | sed -E 's/^Exec[A-Za-z]*=\+?([^ ]+).*/\1/'); do \
