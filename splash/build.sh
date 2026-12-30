@@ -15,9 +15,10 @@ done
 oculus=${OCULUS_IMAGE:-ghcr.io/oculus-desktop/os-image:latest}
 podman image exists "$oculus" || podman pull "$oculus"
 label() { podman image inspect --format "{{index .Labels \"$1\"}}" "$oculus"; }
-akmods=${NVIDIA_AKMODS:-ghcr.io/ublue-os/akmods-nvidia-open:main-45}
+# The image takes Oculus Desktop's kernel folder, so the driver packages are the ones built for that kernel
+kernel=$(label org.oculus.kernel.version)
+akmods=${NVIDIA_AKMODS:-ghcr.io/ublue-os/akmods-nvidia-open:main-45-$kernel}
 podman image exists "$akmods" || podman pull "$akmods"
-kernel=$(podman image inspect --format '{{index .Labels "ostree.linux"}}' "$akmods")
 set -- --build-arg "OCULUS_IMAGE=$oculus" --build-arg "NVIDIA_AKMODS=$akmods" \
     --build-arg "OCULUS_PROVIDES=$(label org.oculus.provides)" \
     --build-arg "KERNEL_VERSION=$kernel" --build-arg "NVIDIA_VERSION=$(label org.oculus.nvidia.version)"

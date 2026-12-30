@@ -12,5 +12,6 @@ build `splash/Containerfile` in place of `Containerfile`, sign it with the same 
 - `/etc` is the published Oculus image's, so switching on to Orbylis merges cleanly. Added to it: the signature
   policy entry and registry settings for `ghcr.io/orbylis/os-image`.
 - The greetd drop-in in that `/etc` runs `/usr/libexec/oculus-greetd-config`; here that starts the upgrade screen.
+- Kernel and initramfs: Oculus Desktop's own, so that `/boot` holds one copy for both and has room for Orbylis.
 - NVIDIA: display driver and Universal Blue's signed modules. The display libraries link `libcuda`, so
   `nvidia-driver-cuda-libs` stays; the CUDA tools and cuBLAS do not.

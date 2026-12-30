@@ -40,10 +40,12 @@ RUN --mount=type=bind,source=nvidia,target=/nvidia \
     --mount=type=bind,from=localrpms,source=/,target=/localrpms \
     /splash/install.sh /nvidia-out
 
-# What the initramfs needs, as in Oculus Desktop: early NVIDIA, the boot splash's font, and the encryption step, so
-# that a disk caught halfway still starts
+# /boot is 1 GiB and holds a kernel and initramfs (about 370 MB) for each system that differs. So this image takes
+# Oculus Desktop's, byte for byte: the two count once, which leaves room for Orbylis Desktop's. Its modules come with
+# them (the same NVIDIA driver, signed), as does what the initramfs does at start-up.
+RUN test "$(cd /usr/lib/modules && echo *)" = "${KERNEL_VERSION}" && rm -rf /usr/lib/modules/*
+COPY --from=oculus /usr/lib/modules/ /usr/lib/modules/
 COPY rootfs/usr/lib/bootc/kargs.d/ /usr/lib/bootc/kargs.d/
-COPY rootfs/usr/lib/dracut/ /usr/lib/dracut/
 COPY rootfs/usr/lib/modprobe.d/oculus-nvidia.conf /usr/lib/modprobe.d/
 COPY rootfs/usr/libexec/oculus-nvidia-gate /usr/libexec/
 COPY splash/rootfs/ /
@@ -57,15 +59,12 @@ RUN --mount=type=bind,source=splash,target=/splash \
     /splash/add-policy.py /etc/containers/policy.json && ldconfig
 
 ARG SOURCE_DATE_EPOCH=1
-RUN kver="$(cd /usr/lib/modules && echo *)" \
-    && dracut --reproducible --force --kver "$kver" "/usr/lib/modules/$kver/initramfs.img" \
-    && lsinitrd "/usr/lib/modules/$kver/initramfs.img" > /tmp/initramfs \
-    && grep -q 'usr/share/plymouth/themes/oculus/oculus.plymouth' /tmp/initramfs \
-    && grep -q 'usr/bin/systemd-cryptsetup$' /tmp/initramfs \
-    && grep -q 'cryptsetup/libcryptsetup-token-systemd-tpm2\.so$' /tmp/initramfs \
-    && grep -q 'usr/libexec/oculus-encrypt-root$' /tmp/initramfs \
-    && grep -Eq 'nvidia-drm\.ko' /tmp/initramfs \
-    && rm /tmp/initramfs
+# The driver the modules were built for is the one installed
+RUN --mount=type=bind,from=oculus,source=/usr/lib/modules,target=/oculus-modules \
+    kver="$(cd /usr/lib/modules && echo *)" \
+    && cmp "/usr/lib/modules/$kver/initramfs.img" "/oculus-modules/$kver/initramfs.img" \
+    && cmp "/usr/lib/modules/$kver/vmlinuz" "/oculus-modules/$kver/vmlinuz" \
+    && test "$(modinfo -k "$kver" -F version nvidia)" = "$(rpm -q --qf '%{VERSION}' nvidia-driver)"
 
 RUN rpm -q orbylis-upgrade orbylis-migrate greetd mutter NetworkManager-wifi nvidia-driver \
     && ! rpm -q nvidia-driver-cuda libcublas \
