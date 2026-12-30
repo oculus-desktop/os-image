@@ -8,8 +8,12 @@ mkdir -p "$tmp/bin"
 cat >"$tmp/bin/skopeo" <<'P'
 #!/bin/bash
 ref="${!#}"; ref="${ref#docker://ghcr.io/}"
-case "$ref" in ublue-os/*) ;; *) exit 1 ;; esac # no published image of our own
-ref="${ref#ublue-os/}"; file="$STATE/${ref/:/_}"
+case "$ref" in
+    ublue-os/*) ref="${ref#ublue-os/}" ;;
+    oculus-desktop/akmods*) ref="mirror-${ref#oculus-desktop/}" ;;
+    *) exit 1 ;; # no published image of our own
+esac
+file="$STATE/${ref/:/_}"
 [ -f "$file" ] || { echo "manifest unknown" >&2; exit 1; }
 kernel="$(cat "$file")"
 if [[ " $* " == *" --format "* ]]; then echo "sha256:$ref"; exit; fi
@@ -32,16 +36,31 @@ reset() { # both images built for $old
     rm -rf "$tmp/state"; mkdir "$tmp/state"
     for repo in akmods akmods-nvidia-open; do tag "$repo" main-45 "$old"; tag "$repo" "main-45-$old" "$old"; done
 }
-run() { STATE="$tmp/state" PATH="$tmp/bin:$PATH" GITHUB_OUTPUT=/dev/stdout "$root/nvidia/ci-select.sh" example 2>"$tmp/log"; }
+cp "$root/nvidia/ci-select.sh" "$root/nvidia/lib.sh" "$tmp/"
+echo 7.3.10 >"$tmp/frozen-driver" # the stand-in's "driver" is its kernel's version
+run() { STATE="$tmp/state" PATH="$tmp/bin:$PATH" GITHUB_OUTPUT=/dev/stdout "$tmp/ci-select.sh" example 2>"$tmp/log"; }
 expect() { grep -qxF "$1" <<<"$2" || { echo "FAIL: expected '$1' in:"; echo "$2"; cat "$tmp/log"; exit 1; }; }
 publish() { tag "$1" main-45 "$new"; tag "$1" "main-45-$new" "$new"; }
 
+echo 7.3.11 >"$tmp/frozen-driver"
 reset; publish akmods; publish akmods-nvidia-open
 out="$(run)"
+expect "frozen=false" "$out"
 expect "kernel_version=$new" "$out"
 expect "held_back=false" "$out"
 expect "nvidia_akmods=ghcr.io/ublue-os/akmods-nvidia-open@sha256:akmods-nvidia-open:main-45" "$out"
 expect "ublue_akmods=ghcr.io/ublue-os/akmods@sha256:akmods:main-45-$new" "$out"
+
+# Universal Blue has moved to another driver: our copy of the frozen one is used
+echo 7.3.10 >"$tmp/frozen-driver"
+reset; publish akmods; publish akmods-nvidia-open
+tag mirror-akmods-nvidia-open frozen-7.3.10 "$old"; tag mirror-akmods frozen-7.3.10 "$old"
+out="$(run)"
+expect "frozen=true" "$out"
+expect "held_back=false" "$out"
+expect "kernel_version=$old" "$out"
+expect "nvidia_akmods=ghcr.io/oculus-desktop/akmods-nvidia-open@sha256:mirror-akmods-nvidia-open:frozen-7.3.10" "$out"
+expect "ublue_akmods=ghcr.io/oculus-desktop/akmods@sha256:mirror-akmods:frozen-7.3.10" "$out"
 
 # Only the NVIDIA image was built for the new kernel
 reset; publish akmods-nvidia-open

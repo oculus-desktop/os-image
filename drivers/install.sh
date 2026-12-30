@@ -43,8 +43,12 @@ rm /usr/lib/modules-load.d/v4l2loopback.conf
 # (Secure Boot without the key). Act only once it has loaded.
 rules=/usr/lib/udev/rules.d/60-xpadneo.rules
 sed -i 's/^\(ACTION=="bind", .*ENV{ID_XPADNEO_SUPPORTED}="1"\)$/TEST=="\/sys\/module\/hid_xpadneo", \1/' "$rules"
-[ "$(grep -c '^TEST=="/sys/module/hid_xpadneo", .*ENV{ID_XPADNEO_SUPPORTED}="1"$' "$rules")" = 2 ] \
+# Every line that marks a pad (their number changes with the models supported)
+marks="$(grep -c 'ENV{ID_XPADNEO_SUPPORTED}="1"$' "$rules")"
+[ "$marks" -gt 0 ] && [ "$(grep -c '^TEST=="/sys/module/hid_xpadneo", .*ENV{ID_XPADNEO_SUPPORTED}="1"$' "$rules")" = "$marks" ] \
     || fail "$rules changed shape"
+# As for v4l2loopback: not loaded at every boot, the pad loads it
+rm -f /usr/lib/modules-load.d/xpadneo.conf
 
 # Razer headsets and accessories only get lighting from OpenRazer, which OpenRGB already does: leave their devices
 # alone (oculus-drivers.conf blocks the modules too)
